@@ -1,36 +1,39 @@
-# Gradle
+# Gradle & build outputs
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+*.apk
+*.aab
+*.ap_
 
 # Kotlin
 .kotlin/
 
 # NDK / CMake
-app/.cxx/
+.cxx/
+.externalNativeBuild/
 
-# Local properties (SDK path, signing)
+# Local config & signing
 local.properties
+*.jks
+*.keystore
 
 # IDE
 .idea/
 *.iml
 .vscode/
 
-# Kernel source / LKM build artifacts
-kernel.gz
-lkm.zip
+# LKM build artifacts
 lkm/*.ko
 lkm/*.o
 lkm/*.mod
 lkm/*.mod.c
 lkm/.*.cmd
+lkm/.tmp_versions/
 lkm/modules.order
 lkm/Module.symvers
 
-# OS
+# Logs & OS
+*.log
 Thumbs.db
 .DS_Store
-
-# Material Files
-MaterialFiles/

@@ -31,3 +31,6 @@ lkm/Module.symvers
 # OS
 Thumbs.db
 .DS_Store
+
+# Material Files
+MaterialFiles/

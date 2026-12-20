@@ -11,6 +11,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <sys/prctl.h>
@@ -20,7 +21,11 @@
 /* Pending connection queue length for the abstract broker socket. */
 #define LISTEN_BACKLOG 16
 
+/* Default Android mount namespace (PID 1) where APEX modules such as ART are mounted. */
+#define INIT_MOUNT_NS_PATH "/proc/1/ns/mnt"
+
 static int startDaemon(void);
+static void enterInitMountNamespace(void);
 static int createServerSocket(void);
 static int serveRequests(
     int serverFd
@@ -87,6 +92,7 @@ static int startDaemon(void) {
 
     clearLog();
     logLine("starting su broker");
+    enterInitMountNamespace();
     int startupStatus = 1;
     if (setupSuOverlay() == 0) {
         int serverFd = createServerSocket();
@@ -107,6 +113,26 @@ static int startDaemon(void) {
     writeAll(statusPipe[1], &startupStatus, sizeof(startupStatus));
     close(statusPipe[1]);
     _exit(1);
+}
+
+/**
+ * Switch into Android's default mount namespace (PID 1) so child processes
+ * see mounted APEX modules such as /apex/com.android.art.
+ */
+static void enterInitMountNamespace(void) {
+    int mountNsFd = open(INIT_MOUNT_NS_PATH, O_RDONLY | O_CLOEXEC);
+    if (mountNsFd < 0) {
+        logFailure("open init mount namespace");
+        return;
+    }
+
+    if (setns(mountNsFd, CLONE_NEWNS) != 0) {
+        logFailure("enter init mount namespace");
+    } else if (chdir("/") < 0) {
+        logFailure("change directory to root");
+    }
+
+    close(mountNsFd);
 }
 
 /**

@@ -318,6 +318,8 @@ static pid_t spawnRootShell(
     setenv("USER", "root", 1);
     setenv("LOGNAME", "root", 1);
     setenv("PATH", ROOT_SHELL_PATH, 1);
+    unsetenv("ANDROID_SOCKET_zygote");
+    unsetenv("ANDROID_SOCKET_usap_pool_primary");
 
     if ((request->flags & SU_FLAG_INTERACTIVE) != 0) {
         execl("/system/bin/sh", "sh", (char *)NULL);

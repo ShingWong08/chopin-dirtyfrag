@@ -17,8 +17,16 @@ local.properties
 *.iml
 .vscode/
 
-# Kernel
+# Kernel source / LKM build artifacts
 kernel.gz
+lkm.zip
+lkm/*.ko
+lkm/*.o
+lkm/*.mod
+lkm/*.mod.c
+lkm/.*.cmd
+lkm/modules.order
+lkm/Module.symvers
 
 # OS
 Thumbs.db

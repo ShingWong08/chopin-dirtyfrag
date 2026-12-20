@@ -1,6 +1,11 @@
 package dev.shingwong08.dirtyfrag.chopin.screen
 
 import android.os.Environment
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
 import android.util.Log
 import android.widget.ScrollView
 import android.widget.Toast
@@ -18,6 +23,7 @@ class LogController(
     private val binding: ActivityMainBinding,
 ) {
     private val logBuilder = StringBuilder()
+    private val logSpannable = SpannableStringBuilder()
 
     fun setup() {
         binding.saveLogButton.setOnClickListener { saveLogToFile() }
@@ -25,7 +31,14 @@ class LogController(
 
     fun appendLog(line: String) {
         logBuilder.appendLine(line)
-        binding.logText.text = logBuilder.toString()
+        if (logSpannable.isNotEmpty()) {
+            logSpannable.append("\n")
+        }
+        val lineStart = logSpannable.length
+        logSpannable.append(line)
+        val lineEnd = logSpannable.length
+        applyLineStyle(logSpannable, lineStart, lineEnd, line)
+        binding.logText.text = logSpannable
         binding.logScrollView.post {
             binding.logScrollView.fullScroll(ScrollView.FOCUS_DOWN)
         }
@@ -33,7 +46,42 @@ class LogController(
 
     fun clearLog() {
         logBuilder.clear()
+        logSpannable.clear()
         binding.logText.text = ""
+    }
+
+    private fun applyLineStyle(sb: SpannableStringBuilder, start: Int, end: Int, line: String) {
+        val color = classifyLineColor(line)
+        sb.setSpan(ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (line.startsWith("===") || line.startsWith("--- ")) {
+            sb.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun classifyLineColor(line: String): Int {
+        if (line.contains("ERROR") || line.contains("FAILED") || line.contains("failed") ||
+            line.contains("Exception")
+        ) {
+            return activity.getColor(R.color.log_text_error)
+        }
+        if (line.contains("SUCCESS") || line.contains("ready") || line.contains("ROOT SUCCESS")) {
+            return activity.getColor(R.color.log_text_success)
+        }
+        if (line.contains("WARNING") || line.contains("timeout")) {
+            return activity.getColor(R.color.log_text_warning)
+        }
+        if (line.startsWith("===") || line.startsWith("--- ")) {
+            return activity.getColor(R.color.log_text_section)
+        }
+        if (line.startsWith("patch:") || line.startsWith("patched ") ||
+            line.startsWith("ko_target:") || line.startsWith("Finding ") ||
+            line.startsWith("Found:") || line.startsWith("Triggering") ||
+            line.startsWith("libc++:") || line.startsWith("kernel module:") ||
+            line.startsWith("bootstrap:") || line.startsWith("DirtyFrag ")
+        ) {
+            return activity.getColor(R.color.log_text_progress)
+        }
+        return activity.getColor(R.color.log_text_default)
     }
 
     private fun saveLogToFile() {

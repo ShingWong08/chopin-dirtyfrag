@@ -4,23 +4,19 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#006B5E"
-        android:pathData="M54,27 L54,81 M27,54 L81,54"
-        android:strokeWidth="8"
-        android:strokeColor="#006B5E" />
-    <path
-        android:fillColor="#006B5E"
-        android:pathData="M54,34 C63,34 70,41 70,50 C70,59 63,66 54,66 C45,66 38,59 38,50 C38,41 45,34 54,34 Z" />
+    <!-- Left shield half — cracked by the DirtyFrag exploit -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M49,46 L49,54 L59,54 L59,46 Z" />
+        android:pathData="M52,29 L34,38 L34,55 C34,65 42,73 52,79 L57,66 L48,53 L57,40 Z" />
+    <!-- Right shield half — displaced fragment -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M52,42 L56,42 L56,58 L52,58 Z" />
+        android:fillColor="#E0F2F1"
+        android:pathData="M57,30 L74,39 L74,56 C74,66 66,74 57,80 L62,67 L53,54 L62,41 Z" />
+    <!-- Root prompt ">" — teal accent inside left half -->
     <path
-        android:fillColor="#006B5E"
-        android:pathData="M54,70 L54,78"
-        android:strokeWidth="4"
-        android:strokeColor="#006B5E" />
+        android:pathData="M40,49 L46,54 L40,59"
+        android:strokeColor="#004D40"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

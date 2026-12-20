@@ -8,7 +8,7 @@ internal const val KEY_SU_MANAGER = "su_manager"
 internal const val KEY_AUTORUN = "autorun"
 internal const val KEY_SOFT_REBOOT = "soft_reboot"
 internal const val KEY_DISABLE_MODULES = "disable_modules"
-internal const val DEFAULT_SU_MANAGER = "me.weishu.kernelsu"
+internal const val DEFAULT_SU_MANAGER = ""
 internal const val LOG_TAG = "DirtyFrag"
 
 internal fun deviceProtectedPreferences(context: Context): SharedPreferences {
@@ -23,3 +23,16 @@ internal fun readSuManager(preferences: SharedPreferences): String {
     }
     return storedManager.trim()
 }
+
+internal data class SuManagerOption(
+    val label: String,
+    val packageName: String,
+) {
+    override fun toString(): String = label
+}
+
+internal val SU_MANAGER_OPTIONS = listOf(
+    SuManagerOption("DirtyFrag (built-in)", ""),
+    SuManagerOption("KernelSU", "me.weishu.kernelsu"),
+    SuManagerOption("APatch", "me.bmax.apatch"),
+)

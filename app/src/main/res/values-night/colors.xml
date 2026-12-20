@@ -44,4 +44,12 @@
     <color name="status_success">#6FD98E</color>
     <color name="status_error">#FF8A80</color>
     <color name="status_running">#FFC46B</color>
+
+    <!-- Log text colors — dark theme. -->
+    <color name="log_text_error">#EF5350</color>
+    <color name="log_text_success">#66BB6A</color>
+    <color name="log_text_warning">#FFA726</color>
+    <color name="log_text_section">#54DBC4</color>
+    <color name="log_text_progress">#90A4AE</color>
+    <color name="log_text_default">#CFD8DC</color>
 </resources>

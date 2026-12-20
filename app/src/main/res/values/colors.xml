@@ -46,9 +46,11 @@
     <color name="status_error">#C62828</color>
     <color name="status_running">#C77800</color>
 
-    <!-- Terminal log panel — always dark, in both light and dark themes. -->
-    <color name="log_surface">#0F1A17</color>
-    <color name="log_surface_border">#24322E</color>
-    <color name="log_on_surface">#9FD6C7</color>
-    <color name="log_dim">#5E7A72</color>
+    <!-- Log text colors — light theme. -->
+    <color name="log_text_error">#C62828</color>
+    <color name="log_text_success">#1B5E20</color>
+    <color name="log_text_warning">#E65100</color>
+    <color name="log_text_section">#00695B</color>
+    <color name="log_text_progress">#455A64</color>
+    <color name="log_text_default">#263238</color>
 </resources>

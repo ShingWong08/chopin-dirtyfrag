@@ -39,3 +39,26 @@ jobs:
         with:
           name: dirtyfrag-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Get version info
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: version
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          SHORT_SHA=${GITHUB_SHA::7}
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "name=DirtyFrag v${VERSION} (${SHORT_SHA})" >> "$GITHUB_OUTPUT"
+
+      - name: Create release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.name }}
+          body: |
+            Automated build from commit ${{ github.sha }}
+
+            **Changes:** ${{ github.event.head_commit.message }}
+          files: app/build/outputs/apk/debug/*.apk
+          make_latest: true

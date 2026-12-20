@@ -434,6 +434,11 @@ static int patchKernelModule(void) {
         printf("embedded ko is empty — build lkm/dfroot.ko first\n");
         return 1;
     }
+    if (koSize < 128) {
+        printf("embedded ko is too small (%zu bytes) — rebuild lkm/dfroot.ko\n", koSize);
+        printf("see lkm/Makefile for cross-compilation instructions\n");
+        return 1;
+    }
 
     size_t paddedLength;
     char *paddedBuffer = padTo16(dfrootKoStart, koSize, &paddedLength);
@@ -557,20 +562,23 @@ static int patchHookInLibrary(const char *libraryPath, const char *symbolName,
  */
 static int createOrphanProcess(void) {
     printf("Triggering hook...\n");
-    int childPid = fork();
-    if (childPid < 0) {
-        printf("Failed to create orphan: %s\n", strerror(errno));
-        return -1;
-    }
-    if (childPid == 0) {
-        int grandchildPid = fork();
-        if (grandchildPid == 0) {
-            sleep(1);
+    for (int attempt = 0; attempt < 3; attempt++) {
+        int childPid = fork();
+        if (childPid < 0) {
+            printf("Failed to create orphan (attempt %d): %s\n",
+                   attempt + 1, strerror(errno));
+            continue;
+        }
+        if (childPid == 0) {
+            int grandchildPid = fork();
+            if (grandchildPid == 0) {
+                usleep(300000 * (unsigned)(1 + attempt));
+                _exit(0);
+            }
             _exit(0);
         }
-        _exit(0);
+        TEMP_FAILURE_RETRY(waitpid(childPid, NULL, 0));
     }
-    TEMP_FAILURE_RETRY(waitpid(childPid, NULL, 0));
     return 0;
 }
 

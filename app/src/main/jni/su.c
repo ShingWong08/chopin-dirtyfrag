@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: GPL-2.0-only
  */
 #define _GNU_SOURCE
+#include <ctype.h>
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -23,26 +24,46 @@
 #define EXIT_TRANSPORT_ERROR 1
 #define EXIT_BAD_USAGE 2
 
-/* Frame classification returned by readFrame(). */
-#define FRAME_DATA 0
-#define FRAME_EXIT_STATUS 1
-#define FRAME_ERROR (-1)
+/* Return codes for parseArguments(). */
+#define PARSE_RUN 0
+#define PARSE_EXIT 1
 
-static int connectToBroker(void);
-static int relayInteractive(
-    int clientFd
+/* Version text printed for -v/--version and -V queries. */
+#define SU_VERSION_TEXT "dirtyfrag-su\n"
+#define SU_VERSION_CODE_TEXT "1\n"
+
+static int parseArguments(
+    int argumentCount,
+    char **arguments,
+    char *commandBuffer,
+    size_t commandBufferSize,
+    int *isInteractive,
+    int *immediateExitCode
 );
-static int relayCommand(
+static int appendCommandTokens(
+    char *commandBuffer,
+    size_t commandBufferSize,
+    char **arguments,
+    int startIndex,
+    int argumentCount
+);
+static int isAllDigits(
+    const char *text
+);
+static int connectToBroker(void);
+static int relaySession(
     int clientFd
 );
 static int readFrame(
     int clientFd,
     char *frameBuffer,
     size_t bufferSize,
+    uint8_t *frameType,
     size_t *byteCount,
     int *exitStatus
 );
 static int writeOutput(
+    int targetFd,
     const char *outputBuffer,
     size_t byteCount
 );
@@ -66,32 +87,23 @@ int main(
 ) {
     signal(SIGPIPE, SIG_IGN);
 
+    char commandBuffer[SU_MAX_COMMAND_SIZE + 1];
+    commandBuffer[0] = '\0';
     int isInteractive = 1;
-    const char *command = NULL;
-    if (argumentCount > 1) {
-        int isCommandOption = strcmp(arguments[1], "-c") == 0 ||
-                              strcmp(arguments[1], "--command") == 0;
-        int isHelpOption = strcmp(arguments[1], "-h") == 0 ||
-                           strcmp(arguments[1], "--help") == 0;
-        if (isHelpOption) {
-            return printUsage(arguments[0]);
-        }
-        if (!isCommandOption || argumentCount != 3) {
-            return printUsage(arguments[0]);
-        }
-        isInteractive = 0;
-        command = arguments[2];
+    int immediateExitCode = 0;
+
+    if (parseArguments(
+            argumentCount,
+            arguments,
+            commandBuffer,
+            sizeof(commandBuffer),
+            &isInteractive,
+            &immediateExitCode
+        ) == PARSE_EXIT) {
+        return immediateExitCode;
     }
 
-    size_t commandLength = 0;
-    if (command != NULL) {
-        commandLength = strlen(command);
-    }
-    if (commandLength > SU_MAX_COMMAND_SIZE) {
-        dprintf(STDERR_FILENO, "su: command is too long\n");
-        return EXIT_BAD_USAGE;
-    }
-
+    size_t commandLength = strlen(commandBuffer);
     int clientFd = connectToBroker();
     if (clientFd < 0) {
         if (errno == EACCES) {
@@ -116,7 +128,7 @@ int main(
         sendFailed = 1;
     }
     if (!sendFailed && commandLength > 0 &&
-        writeAll(clientFd, command, commandLength) != 0) {
+        writeAll(clientFd, commandBuffer, commandLength) != 0) {
         sendFailed = 1;
     }
     if (sendFailed) {
@@ -124,19 +136,237 @@ int main(
         close(clientFd);
         return EXIT_TRANSPORT_ERROR;
     }
-    if (!isInteractive) {
-        shutdown(clientFd, SHUT_WR);
-    }
 
-    int exitCode = EXIT_TRANSPORT_ERROR;
-    if (isInteractive) {
-        exitCode = relayInteractive(clientFd);
-    } else {
-        exitCode = relayCommand(clientFd);
-    }
+    int exitCode = relaySession(clientFd);
     close(clientFd);
 
     return exitCode;
+}
+
+/**
+ * Parse standard Android su flags and extract an optional command string.
+ * Compatibility flags such as --mount-master are accepted as no-ops because
+ * rootd already runs in the global mount namespace.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - argumentCount (int): Number of CLI arguments.
+ *         - arguments (char **): CLI argument vector.
+ *         - commandBuffer (char *): Receives the command for -c / positional modes.
+ *         - commandBufferSize (size_t): Capacity of commandBuffer including NUL.
+ *         - isInteractive (int *): Set to 1 for interactive shell, 0 for command mode.
+ *         - immediateExitCode (int *): Exit code when PARSE_EXIT is returned.
+ * Returns:
+ *     int: PARSE_RUN to connect to rootd, or PARSE_EXIT to return immediately.
+ */
+static int parseArguments(
+    int argumentCount,
+    char **arguments,
+    char *commandBuffer,
+    size_t commandBufferSize,
+    int *isInteractive,
+    int *immediateExitCode
+) {
+    *isInteractive = 1;
+    *immediateExitCode = 0;
+    commandBuffer[0] = '\0';
+    int hasTargetUser = 0;
+
+    for (int argIndex = 1; argIndex < argumentCount; argIndex++) {
+        const char *currentArg = arguments[argIndex];
+
+        if (strcmp(currentArg, "-h") == 0 || strcmp(currentArg, "--help") == 0) {
+            *immediateExitCode = printUsage(arguments[0]);
+            return PARSE_EXIT;
+        }
+        if (strcmp(currentArg, "-v") == 0 || strcmp(currentArg, "--version") == 0) {
+            writeAll(STDOUT_FILENO, SU_VERSION_TEXT, sizeof(SU_VERSION_TEXT) - 1);
+            *immediateExitCode = 0;
+            return PARSE_EXIT;
+        }
+        if (strcmp(currentArg, "-V") == 0) {
+            writeAll(STDOUT_FILENO, SU_VERSION_CODE_TEXT, sizeof(SU_VERSION_CODE_TEXT) - 1);
+            *immediateExitCode = 0;
+            return PARSE_EXIT;
+        }
+        if (strcmp(currentArg, "--mount-master") == 0 ||
+            strcmp(currentArg, "-mm") == 0 ||
+            strcmp(currentArg, "-M") == 0 ||
+            strcmp(currentArg, "-") == 0 ||
+            strcmp(currentArg, "-l") == 0 ||
+            strcmp(currentArg, "--login") == 0 ||
+            strcmp(currentArg, "-m") == 0 ||
+            strcmp(currentArg, "-p") == 0 ||
+            strcmp(currentArg, "--preserve-environment") == 0) {
+            continue;
+        }
+        if (strcmp(currentArg, "-s") == 0 || strcmp(currentArg, "--shell") == 0) {
+            if (argIndex + 1 >= argumentCount) {
+                *immediateExitCode = printUsage(arguments[0]);
+                return PARSE_EXIT;
+            }
+            argIndex++;
+            continue;
+        }
+        if (strcmp(currentArg, "-c") == 0 || strcmp(currentArg, "--command") == 0) {
+            if (argIndex + 1 >= argumentCount) {
+                *immediateExitCode = printUsage(arguments[0]);
+                return PARSE_EXIT;
+            }
+            if (appendCommandTokens(
+                    commandBuffer,
+                    commandBufferSize,
+                    arguments,
+                    argIndex + 1,
+                    argumentCount
+                ) != 0) {
+                dprintf(STDERR_FILENO, "su: command is too long\n");
+                *immediateExitCode = EXIT_BAD_USAGE;
+                return PARSE_EXIT;
+            }
+            *isInteractive = 0;
+            return PARSE_RUN;
+        }
+        if (strcmp(currentArg, "--") == 0) {
+            if (argIndex + 1 < argumentCount) {
+                if (appendCommandTokens(
+                        commandBuffer,
+                        commandBufferSize,
+                        arguments,
+                        argIndex + 1,
+                        argumentCount
+                    ) != 0) {
+                    dprintf(STDERR_FILENO, "su: command is too long\n");
+                    *immediateExitCode = EXIT_BAD_USAGE;
+                    return PARSE_EXIT;
+                }
+                *isInteractive = 0;
+            }
+            return PARSE_RUN;
+        }
+        if (currentArg[0] == '-') {
+            *immediateExitCode = printUsage(arguments[0]);
+            return PARSE_EXIT;
+        }
+
+        if (!hasTargetUser) {
+            hasTargetUser = 1;
+            if (strcmp(currentArg, "0") == 0 || strcmp(currentArg, "root") == 0) {
+                continue;
+            }
+            if (isAllDigits(currentArg)) {
+                dprintf(STDERR_FILENO, "su: only uid 0 (root) is supported\n");
+                *immediateExitCode = EXIT_BAD_USAGE;
+                return PARSE_EXIT;
+            }
+        }
+
+        if (strcmp(currentArg, "sh") == 0 || strcmp(currentArg, "/system/bin/sh") == 0) {
+            if (argIndex + 1 >= argumentCount) {
+                return PARSE_RUN;
+            }
+            if (strcmp(arguments[argIndex + 1], "-c") == 0 &&
+                argIndex + 2 < argumentCount) {
+                if (appendCommandTokens(
+                        commandBuffer,
+                        commandBufferSize,
+                        arguments,
+                        argIndex + 2,
+                        argumentCount
+                    ) != 0) {
+                    dprintf(STDERR_FILENO, "su: command is too long\n");
+                    *immediateExitCode = EXIT_BAD_USAGE;
+                    return PARSE_EXIT;
+                }
+                *isInteractive = 0;
+                return PARSE_RUN;
+            }
+        }
+
+        if (appendCommandTokens(
+                commandBuffer,
+                commandBufferSize,
+                arguments,
+                argIndex,
+                argumentCount
+            ) != 0) {
+            dprintf(STDERR_FILENO, "su: command is too long\n");
+            *immediateExitCode = EXIT_BAD_USAGE;
+            return PARSE_EXIT;
+        }
+        *isInteractive = 0;
+        return PARSE_RUN;
+    }
+
+    return PARSE_RUN;
+}
+
+/**
+ * Join remaining argv tokens with single spaces into commandBuffer.
+ * A single token is copied verbatim.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - commandBuffer (char *): Destination buffer.
+ *         - commandBufferSize (size_t): Capacity including trailing NUL.
+ *         - arguments (char **): CLI argument vector.
+ *         - startIndex (int): First token index to copy.
+ *         - argumentCount (int): Total entries in arguments.
+ * Returns:
+ *     int: 0 on success, -1 if the joined command exceeds commandBufferSize.
+ */
+static int appendCommandTokens(
+    char *commandBuffer,
+    size_t commandBufferSize,
+    char **arguments,
+    int startIndex,
+    int argumentCount
+) {
+    size_t writeOffset = 0;
+    for (int tokenIndex = startIndex; tokenIndex < argumentCount; tokenIndex++) {
+        const char *token = arguments[tokenIndex];
+        size_t tokenLength = strlen(token);
+        size_t needsSpace = 0;
+        if (tokenIndex > startIndex) {
+            needsSpace = 1;
+        }
+        if (needsSpace + tokenLength >= commandBufferSize - writeOffset) {
+            return -1;
+        }
+        if (needsSpace) {
+            commandBuffer[writeOffset] = ' ';
+            writeOffset++;
+        }
+        memcpy(commandBuffer + writeOffset, token, tokenLength);
+        writeOffset += tokenLength;
+    }
+    commandBuffer[writeOffset] = '\0';
+
+    return 0;
+}
+
+/**
+ * Check whether a non-empty string consists solely of ASCII decimal digits.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - text (const char *): NUL-terminated string to inspect.
+ * Returns:
+ *     int: 1 if non-empty and all digits, 0 otherwise.
+ */
+static int isAllDigits(
+    const char *text
+) {
+    if (text[0] == '\0') {
+        return 0;
+    }
+    for (size_t charIndex = 0; text[charIndex] != '\0'; charIndex++) {
+        if (!isdigit((unsigned char)text[charIndex])) {
+            return 0;
+        }
+    }
+
+    return 1;
 }
 
 /**
@@ -176,7 +406,8 @@ static int connectToBroker(void) {
 }
 
 /**
- * Forward stdin to the root shell while streaming framed output to stdout.
+ * Forward stdin to the root shell while demultiplexing stdout, stderr, and exit
+ * status frames from the broker socket.
  *
  * Parameters:
  *     Mandatory:
@@ -184,7 +415,7 @@ static int connectToBroker(void) {
  * Returns:
  *     int: Shell exit code, or 1 on relay failure.
  */
-static int relayInteractive(
+static int relaySession(
     int clientFd
 ) {
     int isInputOpen = 1;
@@ -214,27 +445,37 @@ static int relayInteractive(
         }
 
         if ((descriptors[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            uint8_t frameType = SU_FRAME_EXIT;
             size_t byteCount = 0;
             int exitStatus = EXIT_TRANSPORT_ERROR;
-            int frameType = readFrame(
-                clientFd,
-                outputBuffer,
-                sizeof(outputBuffer),
-                &byteCount,
-                &exitStatus
-            );
-            if (frameType == FRAME_ERROR) {
+            if (readFrame(
+                    clientFd,
+                    outputBuffer,
+                    sizeof(outputBuffer),
+                    &frameType,
+                    &byteCount,
+                    &exitStatus
+                ) != 0) {
                 return EXIT_TRANSPORT_ERROR;
             }
-            if (frameType == FRAME_EXIT_STATUS) {
+            if (frameType == SU_FRAME_EXIT) {
                 return exitStatus;
             }
-            if (writeOutput(outputBuffer, byteCount) != 0) {
+            int targetFd = STDOUT_FILENO;
+            if (frameType == SU_FRAME_STDERR) {
+                targetFd = STDERR_FILENO;
+            }
+            if (writeOutput(targetFd, outputBuffer, byteCount) != 0) {
                 return EXIT_TRANSPORT_ERROR;
             }
         }
 
-        if (isInputOpen && (descriptors[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+        if (isInputOpen && (descriptors[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0) {
+            if ((descriptors[1].revents & POLLNVAL) != 0) {
+                isInputOpen = 0;
+                shutdown(clientFd, SHUT_WR);
+                continue;
+            }
             ssize_t bytesRead = read(STDIN_FILENO, inputBuffer, sizeof(inputBuffer));
             if (bytesRead < 0 && errno == EINTR) {
                 continue;
@@ -255,102 +496,84 @@ static int relayInteractive(
 }
 
 /**
- * Stream framed output from a non-interactive command until its exit status frame.
+ * Read one typed frame header and its payload from the broker socket.
  *
  * Parameters:
  *     Mandatory:
  *         - clientFd (int): Authenticated broker socket.
- * Returns:
- *     int: Shell exit code, or 1 on relay failure.
- */
-static int relayCommand(
-    int clientFd
-) {
-    char frameBuffer[SU_MAX_FRAME_SIZE];
-    for (;;) {
-        size_t byteCount = 0;
-        int exitStatus = EXIT_TRANSPORT_ERROR;
-        int frameType = readFrame(
-            clientFd,
-            frameBuffer,
-            sizeof(frameBuffer),
-            &byteCount,
-            &exitStatus
-        );
-        if (frameType == FRAME_ERROR) {
-            return EXIT_TRANSPORT_ERROR;
-        }
-        if (frameType == FRAME_EXIT_STATUS) {
-            return exitStatus;
-        }
-        if (writeOutput(frameBuffer, byteCount) != 0) {
-            return EXIT_TRANSPORT_ERROR;
-        }
-    }
-}
-
-/**
- * Read one data frame or the terminal exit-status frame from the broker.
- *
- * Parameters:
- *     Mandatory:
- *         - clientFd (int): Authenticated broker socket.
- *         - frameBuffer (char *): Destination buffer for output frames.
+ *         - frameBuffer (char *): Destination buffer for stdout/stderr payloads.
  *         - bufferSize (size_t): Capacity of frameBuffer.
+ *         - frameType (uint8_t *): Receives SU_FRAME_EXIT, SU_FRAME_STDOUT, or SU_FRAME_STDERR.
  *         - byteCount (size_t *): Receives payload byte count for data frames.
- *         - exitStatus (int *): Receives shell exit code for terminal frames.
+ *         - exitStatus (int *): Receives shell exit code for exit frames.
  * Returns:
- *     int: FRAME_DATA (0), FRAME_EXIT_STATUS (1), or FRAME_ERROR (-1).
+ *     int: 0 on success, -1 on protocol or transport error.
  */
 static int readFrame(
     int clientFd,
     char *frameBuffer,
     size_t bufferSize,
+    uint8_t *frameType,
     size_t *byteCount,
     int *exitStatus
 ) {
-    uint32_t frameLength = 0;
-    if (readAll(clientFd, &frameLength, sizeof(frameLength)) != 0) {
+    struct SuFrameHeader header;
+    if (readAll(clientFd, &header, sizeof(header)) != 0) {
         dprintf(STDERR_FILENO, "su: root service closed the connection\n");
-        return FRAME_ERROR;
+        return -1;
     }
-    if (frameLength == 0) {
+
+    if (header.type == SU_FRAME_EXIT) {
         int32_t statusValue = EXIT_TRANSPORT_ERROR;
+        if (header.length != sizeof(statusValue)) {
+            dprintf(STDERR_FILENO, "su: invalid exit frame from root service\n");
+            return -1;
+        }
         if (readAll(clientFd, &statusValue, sizeof(statusValue)) != 0) {
             dprintf(STDERR_FILENO, "su: missing exit status from root service\n");
-            return FRAME_ERROR;
+            return -1;
         }
+        *frameType = SU_FRAME_EXIT;
+        *byteCount = 0;
         *exitStatus = statusValue;
-        return FRAME_EXIT_STATUS;
+        return 0;
     }
-    if (frameLength > bufferSize) {
-        dprintf(STDERR_FILENO, "su: invalid response from root service\n");
-        return FRAME_ERROR;
-    }
-    if (readAll(clientFd, frameBuffer, frameLength) != 0) {
-        dprintf(STDERR_FILENO, "su: incomplete response from root service\n");
-        return FRAME_ERROR;
-    }
-    *byteCount = frameLength;
 
-    return FRAME_DATA;
+    if (header.type != SU_FRAME_STDOUT && header.type != SU_FRAME_STDERR) {
+        dprintf(STDERR_FILENO, "su: unknown frame type from root service\n");
+        return -1;
+    }
+    if (header.length == 0 || header.length > bufferSize) {
+        dprintf(STDERR_FILENO, "su: invalid response from root service\n");
+        return -1;
+    }
+    if (readAll(clientFd, frameBuffer, header.length) != 0) {
+        dprintf(STDERR_FILENO, "su: incomplete response from root service\n");
+        return -1;
+    }
+    *frameType = header.type;
+    *byteCount = header.length;
+
+    return 0;
 }
 
 /**
- * Write a framed output chunk to stdout and report short/failed writes to stderr.
+ * Write a framed output chunk to targetFd and report write errors to stderr.
  *
  * Parameters:
  *     Mandatory:
+ *         - targetFd (int): STDOUT_FILENO or STDERR_FILENO.
  *         - outputBuffer (const char *): Bytes to write.
  *         - byteCount (size_t): Number of bytes.
  * Returns:
  *     int: 0 on success, -1 on write error.
  */
 static int writeOutput(
+    int targetFd,
     const char *outputBuffer,
     size_t byteCount
 ) {
-    if (writeAll(STDOUT_FILENO, outputBuffer, byteCount) != 0) {
+    if (writeAll(targetFd, outputBuffer, byteCount) != 0) {
         dprintf(STDERR_FILENO, "su: cannot write output: %s\n", strerror(errno));
         return -1;
     }
@@ -370,7 +593,7 @@ static int writeOutput(
 static int printUsage(
     const char *programName
 ) {
-    dprintf(STDERR_FILENO, "Usage: %s [-c command]\n", programName);
+    dprintf(STDERR_FILENO, "Usage: %s [--mount-master] [-c command]\n", programName);
 
     return EXIT_BAD_USAGE;
 }

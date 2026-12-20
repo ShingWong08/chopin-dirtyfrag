@@ -81,7 +81,18 @@ static void runShell(
 static int drainShellOutput(
     int clientFd,
     int outputFd,
+    uint8_t frameType,
     int *isOutputClosed
+);
+static void flushPendingInput(
+    int *stdinWriteFd,
+    const char *inputBuffer,
+    size_t *inputOffset,
+    size_t *inputLength,
+    int *isStdinClosed
+);
+static int setNonBlocking(
+    int fileDescriptor
 );
 static int waitForShell(
     pid_t shellPid
@@ -98,6 +109,7 @@ static int isPackageRegistered(
 );
 static int sendFrame(
     int clientFd,
+    uint8_t frameType,
     const void *payload,
     size_t byteCount
 );
@@ -385,8 +397,9 @@ rejectRequest:
 }
 
 /**
- * Fork the root shell, stream framed output until exit, and send the exit code.
- * Uses a SIGCHLD self-pipe so background children holding stdout cannot hang su.
+ * Fork the root shell with separate stdin, stdout, and stderr pipes, then relay
+ * typed output frames until the child exits and send the exit code.
+ * Uses a SIGCHLD self-pipe so background children holding pipes cannot hang su.
  *
  * Parameters:
  *     Mandatory:
@@ -399,12 +412,24 @@ static void runShell(
     const struct SuRequest *request,
     const char *command
 ) {
-    int outputPipe[2] = { -1, -1 };
+    int stdinPipe[2] = { -1, -1 };
+    int stdoutPipe[2] = { -1, -1 };
+    int stderrPipe[2] = { -1, -1 };
     int exitPipe[2] = { -1, -1 };
     int isSignalInstalled = 0;
 
-    if (pipe2(outputPipe, O_CLOEXEC) != 0) {
-        logFailure("create shell output pipe");
+    if (pipe2(stdinPipe, O_CLOEXEC) != 0) {
+        logFailure("create shell stdin pipe");
+        sendExitStatus(clientFd, 1);
+        goto cleanup;
+    }
+    if (pipe2(stdoutPipe, O_CLOEXEC) != 0) {
+        logFailure("create shell stdout pipe");
+        sendExitStatus(clientFd, 1);
+        goto cleanup;
+    }
+    if (pipe2(stderrPipe, O_CLOEXEC) != 0) {
+        logFailure("create shell stderr pipe");
         sendExitStatus(clientFd, 1);
         goto cleanup;
     }
@@ -414,9 +439,10 @@ static void runShell(
         goto cleanup;
     }
 
-    int outputFlags = fcntl(outputPipe[0], F_GETFL);
-    if (outputFlags < 0 || fcntl(outputPipe[0], F_SETFL, outputFlags | O_NONBLOCK) < 0) {
-        logFailure("configure shell output pipe");
+    if (setNonBlocking(stdinPipe[1]) != 0 ||
+        setNonBlocking(stdoutPipe[0]) != 0 ||
+        setNonBlocking(stderrPipe[0]) != 0) {
+        logFailure("configure shell pipes");
         sendExitStatus(clientFd, 1);
         goto cleanup;
     }
@@ -439,25 +465,36 @@ static void runShell(
     if (shellPid == 0) {
         signal(SIGCHLD, SIG_DFL);
         signal(SIGPIPE, SIG_DFL);
-        close(outputPipe[0]);
+        close(stdinPipe[1]);
+        close(stdoutPipe[0]);
+        close(stderrPipe[0]);
         close(exitPipe[0]);
         close(exitPipe[1]);
-        if (dup2(clientFd, STDIN_FILENO) < 0 ||
-            dup2(outputPipe[1], STDOUT_FILENO) < 0 ||
-            dup2(outputPipe[1], STDERR_FILENO) < 0) {
+        close(clientFd);
+        if (dup2(stdinPipe[0], STDIN_FILENO) < 0 ||
+            dup2(stdoutPipe[1], STDOUT_FILENO) < 0 ||
+            dup2(stderrPipe[1], STDERR_FILENO) < 0) {
             _exit(126);
         }
-        if (clientFd > STDERR_FILENO) {
-            close(clientFd);
+        if (stdinPipe[0] > STDERR_FILENO) {
+            close(stdinPipe[0]);
         }
-        if (outputPipe[1] > STDERR_FILENO) {
-            close(outputPipe[1]);
+        if (stdoutPipe[1] > STDERR_FILENO) {
+            close(stdoutPipe[1]);
+        }
+        if (stderrPipe[1] > STDERR_FILENO) {
+            close(stderrPipe[1]);
         }
 
         setenv("HOME", "/root", 1);
         setenv("USER", "root", 1);
         setenv("LOGNAME", "root", 1);
-        setenv("PATH", "/system/bin:/system/xbin:/vendor/bin", 1);
+        setenv(
+            "PATH",
+            "/system/bin:/system/xbin:/vendor/bin:/product/bin:/system_ext/bin:"
+            "/apex/com.android.runtime/bin:/apex/com.android.art/bin",
+            1
+        );
         if ((request->flags & SU_FLAG_INTERACTIVE) != 0) {
             execl("/system/bin/sh", "sh", (char *)NULL);
         } else {
@@ -467,20 +504,55 @@ static void runShell(
         _exit(127);
     }
 
-    close(outputPipe[1]);
-    outputPipe[1] = -1;
+    close(stdinPipe[0]);
+    stdinPipe[0] = -1;
+    close(stdoutPipe[1]);
+    stdoutPipe[1] = -1;
+    close(stderrPipe[1]);
+    stderrPipe[1] = -1;
 
-    int isOutputClosed = 0;
+    char stdinBuffer[SU_MAX_FRAME_SIZE];
+    size_t stdinOffset = 0;
+    size_t stdinLength = 0;
+    int isStdinClosed = 0;
+    int isStdoutClosed = 0;
+    int isStderrClosed = 0;
     int isOutputFailed = 0;
     int isChildExited = 0;
+
     while (!isChildExited) {
-        struct pollfd pollDescriptors[2];
+        struct pollfd pollDescriptors[5];
         nfds_t descriptorCount = 0;
-        int outputIndex = -1;
-        if (!isOutputClosed) {
-            outputIndex = (int)descriptorCount;
-            pollDescriptors[descriptorCount].fd = outputPipe[0];
+        int stdoutIndex = -1;
+        int stderrIndex = -1;
+        int clientReadIndex = -1;
+        int stdinWriteIndex = -1;
+
+        if (!isStdoutClosed) {
+            stdoutIndex = (int)descriptorCount;
+            pollDescriptors[descriptorCount].fd = stdoutPipe[0];
             pollDescriptors[descriptorCount].events = POLLIN;
+            pollDescriptors[descriptorCount].revents = 0;
+            descriptorCount++;
+        }
+        if (!isStderrClosed) {
+            stderrIndex = (int)descriptorCount;
+            pollDescriptors[descriptorCount].fd = stderrPipe[0];
+            pollDescriptors[descriptorCount].events = POLLIN;
+            pollDescriptors[descriptorCount].revents = 0;
+            descriptorCount++;
+        }
+        if (!isStdinClosed && stdinLength == 0) {
+            clientReadIndex = (int)descriptorCount;
+            pollDescriptors[descriptorCount].fd = clientFd;
+            pollDescriptors[descriptorCount].events = POLLIN;
+            pollDescriptors[descriptorCount].revents = 0;
+            descriptorCount++;
+        }
+        if (!isStdinClosed && stdinLength > 0) {
+            stdinWriteIndex = (int)descriptorCount;
+            pollDescriptors[descriptorCount].fd = stdinPipe[1];
+            pollDescriptors[descriptorCount].events = POLLOUT;
             pollDescriptors[descriptorCount].revents = 0;
             descriptorCount++;
         }
@@ -499,12 +571,60 @@ static void runShell(
             isOutputFailed = 1;
             break;
         }
-        if (outputIndex >= 0 &&
-            (pollDescriptors[outputIndex].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            if (drainShellOutput(clientFd, outputPipe[0], &isOutputClosed) != 0) {
+
+        if (stdoutIndex >= 0 &&
+            (pollDescriptors[stdoutIndex].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            if (drainShellOutput(
+                    clientFd,
+                    stdoutPipe[0],
+                    SU_FRAME_STDOUT,
+                    &isStdoutClosed
+                ) != 0) {
                 isOutputFailed = 1;
                 break;
             }
+        }
+        if (stderrIndex >= 0 &&
+            (pollDescriptors[stderrIndex].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            if (drainShellOutput(
+                    clientFd,
+                    stderrPipe[0],
+                    SU_FRAME_STDERR,
+                    &isStderrClosed
+                ) != 0) {
+                isOutputFailed = 1;
+                break;
+            }
+        }
+        if (clientReadIndex >= 0 &&
+            (pollDescriptors[clientReadIndex].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
+            ssize_t bytesRead = read(clientFd, stdinBuffer, sizeof(stdinBuffer));
+            if (bytesRead > 0) {
+                stdinOffset = 0;
+                stdinLength = (size_t)bytesRead;
+                flushPendingInput(
+                    &stdinPipe[1],
+                    stdinBuffer,
+                    &stdinOffset,
+                    &stdinLength,
+                    &isStdinClosed
+                );
+            } else if (!(bytesRead < 0 && errno == EINTR)) {
+                /* Client half-closed stdin (SHUT_WR) or disconnected its write side. */
+                close(stdinPipe[1]);
+                stdinPipe[1] = -1;
+                isStdinClosed = 1;
+            }
+        }
+        if (stdinWriteIndex >= 0 &&
+            (pollDescriptors[stdinWriteIndex].revents & (POLLOUT | POLLHUP | POLLERR)) != 0) {
+            flushPendingInput(
+                &stdinPipe[1],
+                stdinBuffer,
+                &stdinOffset,
+                &stdinLength,
+                &isStdinClosed
+            );
         }
         if ((pollDescriptors[exitIndex].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
             char markerBuffer[EXIT_MARKER_BYTES];
@@ -514,8 +634,12 @@ static void runShell(
         }
     }
 
-    if (!isOutputFailed && !isOutputClosed &&
-        drainShellOutput(clientFd, outputPipe[0], &isOutputClosed) != 0) {
+    if (!isOutputFailed && !isStdoutClosed &&
+        drainShellOutput(clientFd, stdoutPipe[0], SU_FRAME_STDOUT, &isStdoutClosed) != 0) {
+        isOutputFailed = 1;
+    }
+    if (!isOutputFailed && !isStderrClosed &&
+        drainShellOutput(clientFd, stderrPipe[0], SU_FRAME_STDERR, &isStderrClosed) != 0) {
         isOutputFailed = 1;
     }
     if (isOutputFailed) {
@@ -528,11 +652,23 @@ static void runShell(
     }
 
 cleanup:
-    if (outputPipe[0] >= 0) {
-        close(outputPipe[0]);
+    if (stdinPipe[0] >= 0) {
+        close(stdinPipe[0]);
     }
-    if (outputPipe[1] >= 0) {
-        close(outputPipe[1]);
+    if (stdinPipe[1] >= 0) {
+        close(stdinPipe[1]);
+    }
+    if (stdoutPipe[0] >= 0) {
+        close(stdoutPipe[0]);
+    }
+    if (stdoutPipe[1] >= 0) {
+        close(stdoutPipe[1]);
+    }
+    if (stderrPipe[0] >= 0) {
+        close(stderrPipe[0]);
+    }
+    if (stderrPipe[1] >= 0) {
+        close(stderrPipe[1]);
     }
     if (exitPipe[0] >= 0) {
         close(exitPipe[0]);
@@ -547,12 +683,14 @@ cleanup:
 }
 
 /**
- * Drain all currently available bytes from the nonblocking output pipe and frame them.
+ * Drain all currently available bytes from a nonblocking output pipe and send
+ * them as typed frames to the client socket.
  *
  * Parameters:
  *     Mandatory:
  *         - clientFd (int): Connected client socket.
- *         - outputFd (int): Nonblocking read end of the shell output pipe.
+ *         - outputFd (int): Nonblocking read end of stdout or stderr pipe.
+ *         - frameType (uint8_t): SU_FRAME_STDOUT or SU_FRAME_STDERR.
  *         - isOutputClosed (int *): Set to 1 on EOF.
  * Returns:
  *     int: 0 on success, -1 on read or socket failure.
@@ -560,6 +698,7 @@ cleanup:
 static int drainShellOutput(
     int clientFd,
     int outputFd,
+    uint8_t frameType,
     int *isOutputClosed
 ) {
     char frameBuffer[SU_MAX_FRAME_SIZE];
@@ -578,10 +717,77 @@ static int drainShellOutput(
             *isOutputClosed = 1;
             return 0;
         }
-        if (sendFrame(clientFd, frameBuffer, (size_t)bytesRead) != 0) {
+        if (sendFrame(clientFd, frameType, frameBuffer, (size_t)bytesRead) != 0) {
             return -1;
         }
     }
+}
+
+/**
+ * Write buffered client stdin bytes to the nonblocking shell stdin pipe.
+ * Closes the stdin pipe on fatal write error (e.g. EPIPE) without aborting
+ * stdout or stderr draining.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - stdinWriteFd (int *): Pointer to the write end of the stdin pipe.
+ *         - inputBuffer (const char *): Buffered bytes read from clientFd.
+ *         - inputOffset (size_t *): Current write offset in inputBuffer.
+ *         - inputLength (size_t *): Total valid bytes in inputBuffer.
+ *         - isStdinClosed (int *): Set to 1 when the stdin pipe is closed.
+ */
+static void flushPendingInput(
+    int *stdinWriteFd,
+    const char *inputBuffer,
+    size_t *inputOffset,
+    size_t *inputLength,
+    int *isStdinClosed
+) {
+    while (*inputOffset < *inputLength) {
+        ssize_t bytesWritten = write(
+            *stdinWriteFd,
+            inputBuffer + *inputOffset,
+            *inputLength - *inputOffset
+        );
+        if (bytesWritten < 0 && errno == EINTR) {
+            continue;
+        }
+        if (bytesWritten < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            return;
+        }
+        if (bytesWritten <= 0) {
+            close(*stdinWriteFd);
+            *stdinWriteFd = -1;
+            *isStdinClosed = 1;
+            *inputOffset = 0;
+            *inputLength = 0;
+            return;
+        }
+        *inputOffset += (size_t)bytesWritten;
+    }
+
+    *inputOffset = 0;
+    *inputLength = 0;
+}
+
+/**
+ * Add O_NONBLOCK to a file descriptor while preserving existing flags.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - fileDescriptor (int): Descriptor to update.
+ * Returns:
+ *     int: 0 on success, -1 on fcntl failure.
+ */
+static int setNonBlocking(
+    int fileDescriptor
+) {
+    int currentFlags = fcntl(fileDescriptor, F_GETFL);
+    if (currentFlags < 0) {
+        return -1;
+    }
+
+    return fcntl(fileDescriptor, F_SETFL, currentFlags | O_NONBLOCK);
 }
 
 /**
@@ -712,23 +918,28 @@ static int isPackageRegistered(
 }
 
 /**
- * Send one length-prefixed output frame to the client socket.
+ * Send one typed frame with a fixed 8-byte header to the client socket.
  *
  * Parameters:
  *     Mandatory:
  *         - clientFd (int): Connected client socket.
- *         - payload (const void *): Output bytes, or NULL for a terminal frame.
- *         - byteCount (size_t): Byte length; 0 introduces the exit status frame.
+ *         - frameType (uint8_t): SU_FRAME_EXIT, SU_FRAME_STDOUT, or SU_FRAME_STDERR.
+ *         - payload (const void *): Frame payload bytes.
+ *         - byteCount (size_t): Byte length of payload.
  * Returns:
  *     int: 0 on success, -1 on write error.
  */
 static int sendFrame(
     int clientFd,
+    uint8_t frameType,
     const void *payload,
     size_t byteCount
 ) {
-    uint32_t frameLength = (uint32_t)byteCount;
-    if (writeAll(clientFd, &frameLength, sizeof(frameLength)) != 0) {
+    struct SuFrameHeader header;
+    memset(&header, 0, sizeof(header));
+    header.type = frameType;
+    header.length = (uint32_t)byteCount;
+    if (writeAll(clientFd, &header, sizeof(header)) != 0) {
         return -1;
     }
     if (byteCount > 0 && writeAll(clientFd, payload, byteCount) != 0) {
@@ -739,7 +950,7 @@ static int sendFrame(
 }
 
 /**
- * Send the zero-length terminal frame followed by the 32-bit exit status.
+ * Send the terminal SU_FRAME_EXIT frame carrying the 32-bit exit status.
  *
  * Parameters:
  *     Mandatory:
@@ -752,12 +963,9 @@ static int sendExitStatus(
     int clientFd,
     int exitStatus
 ) {
-    if (sendFrame(clientFd, NULL, 0) != 0) {
-        return -1;
-    }
     int32_t statusValue = (int32_t)exitStatus;
 
-    return writeAll(clientFd, &statusValue, sizeof(statusValue));
+    return sendFrame(clientFd, SU_FRAME_EXIT, &statusValue, sizeof(statusValue));
 }
 
 /**

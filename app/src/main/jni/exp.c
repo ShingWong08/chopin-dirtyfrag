@@ -278,6 +278,16 @@ static int setupFromArgs(
  *     int: 0 on success, 1 on bootstrap error, 2 on timeout, 3 on patch failure.
  */
 static int runExploit(void) {
+    if (access("/dev/df", F_OK) == 0) {
+        if (access("/dev/dfroot-su-ready", F_OK) == 0) {
+            printf("root is already active; skipping the exploit\n");
+            return EXIT_OK;
+        }
+        printf("error: /dev/df already exists - an earlier attempt already triggered this boot\n");
+        printf("reboot the device before running the exploit again\n");
+        return EXIT_BAD_ARGS_OR_TIMEOUT;
+    }
+
     printf("\n=== exploit (patching files) ===\n");
 
     int exitCode = EXIT_PATCH_FAILED;

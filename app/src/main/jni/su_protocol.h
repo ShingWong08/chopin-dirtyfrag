@@ -17,13 +17,17 @@
 /* Abstract Unix socket name where rootd accepts su connections. */
 #define SU_SOCKET_NAME "dirtyfrag-su"
 /* Protocol magic rejecting peers that do not speak DirtyFrag's su wire format. */
-#define SU_REQUEST_MAGIC 0x43525355u
+#define SU_REQUEST_MAGIC 0x43525356u
 /* Bounds command allocations while accommodating typical shell one-liners. */
 #define SU_MAX_COMMAND_SIZE 32768u
 /* Requests an interactive shell; otherwise commandLength selects sh -c. */
 #define SU_FLAG_INTERACTIVE 1u
-/* Largest output chunk per frame; zero length introduces the exit status frame. */
+/* Largest payload per stdout/stderr frame. */
 #define SU_MAX_FRAME_SIZE 8192u
+/* Frame types carried in SuFrameHeader.type from broker to client. */
+#define SU_FRAME_EXIT 0u
+#define SU_FRAME_STDOUT 1u
+#define SU_FRAME_STDERR 2u
 /* Single-byte authorization reply sent before reading the request header. */
 #define SU_AUTH_ALLOWED 0u
 #define SU_AUTH_DENIED 1u
@@ -35,6 +39,14 @@ struct SuRequest {
 };
 
 _Static_assert(sizeof(struct SuRequest) == 12, "SuRequest must stay 12 bytes");
+
+struct SuFrameHeader {
+    uint8_t type;
+    uint8_t reserved[3];
+    uint32_t length;
+};
+
+_Static_assert(sizeof(struct SuFrameHeader) == 8, "SuFrameHeader must stay 8 bytes");
 
 /**
  * Populate an AF_UNIX address for the broker's abstract socket.

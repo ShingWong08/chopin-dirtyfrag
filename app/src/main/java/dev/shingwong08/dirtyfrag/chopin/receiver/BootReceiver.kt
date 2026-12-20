@@ -4,9 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import dev.shingwong08.dirtyfrag.chopin.data.KEY_AUTORUN
 import dev.shingwong08.dirtyfrag.chopin.data.LOG_TAG
-import dev.shingwong08.dirtyfrag.chopin.data.deviceProtectedPreferences
+import dev.shingwong08.dirtyfrag.chopin.data.readAppSettings
 import dev.shingwong08.dirtyfrag.chopin.exploit.ExploitRunner
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,8 +34,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action !in BOOT_ACTIONS) {
             return
         }
-        val preferences = deviceProtectedPreferences(context)
-        if (!preferences.getBoolean(KEY_AUTORUN, false)) {
+        if (!readAppSettings(context).isAutorunEnabled) {
             return
         }
         if (!isExploitRunning.compareAndSet(false, true)) {

@@ -15,8 +15,8 @@ import dev.shingwong08.dirtyfrag.chopin.data.collectRootAppGroups
 import dev.shingwong08.dirtyfrag.chopin.data.hasPersistedRootGrants
 import dev.shingwong08.dirtyfrag.chopin.data.readRootGrants
 import dev.shingwong08.dirtyfrag.chopin.data.writeRootGrants
-import dev.shingwong08.dirtyfrag.chopin.databinding.ActivityMainBinding
 import dev.shingwong08.dirtyfrag.chopin.databinding.ItemRootAppBinding
+import dev.shingwong08.dirtyfrag.chopin.databinding.ScreenSuperuserBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -25,7 +25,7 @@ import java.io.IOException
 
 internal class SuperuserController(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding,
+    private val binding: ScreenSuperuserBinding,
 ) {
     private lateinit var rootGrants: RootGrants
     private var loadAppsJob: Job? = null
@@ -43,10 +43,7 @@ internal class SuperuserController(
 
         if (isFirstLaunch) {
             val appContext = activity.applicationContext
-            val initialSnapshot = RootGrants(
-                HashSet(rootGrants.allowedPackages),
-                rootGrants.isShellAllowed,
-            )
+            val initialSnapshot = rootGrants.snapshot()
             activity.lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     writeRootGrants(appContext, initialSnapshot)
@@ -174,8 +171,7 @@ internal class SuperuserController(
         applyChange: () -> Unit,
         restoreSwitch: () -> Unit,
     ) {
-        val previousPackages = HashSet(rootGrants.allowedPackages)
-        val previousShellAllowed = rootGrants.isShellAllowed
+        val previousSnapshot = rootGrants.snapshot()
         applyChange()
         try {
             writeRootGrants(activity, rootGrants)
@@ -184,9 +180,7 @@ internal class SuperuserController(
             Log.e(LOG_TAG, "Could not save root grants", exception)
         }
 
-        rootGrants.allowedPackages.clear()
-        rootGrants.allowedPackages.addAll(previousPackages)
-        rootGrants.isShellAllowed = previousShellAllowed
+        rootGrants.restoreFrom(previousSnapshot)
         restoreSwitch()
         Toast.makeText(activity, R.string.root_access_save_failed, Toast.LENGTH_LONG).show()
     }

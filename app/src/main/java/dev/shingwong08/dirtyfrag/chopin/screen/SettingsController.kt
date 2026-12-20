@@ -4,23 +4,20 @@ import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import dev.shingwong08.dirtyfrag.chopin.R
+import dev.shingwong08.dirtyfrag.chopin.data.AppSettings
 import dev.shingwong08.dirtyfrag.chopin.data.DEFAULT_SU_MANAGER
-import dev.shingwong08.dirtyfrag.chopin.data.KEY_AUTORUN
-import dev.shingwong08.dirtyfrag.chopin.data.KEY_DISABLE_MODULES
-import dev.shingwong08.dirtyfrag.chopin.data.KEY_SOFT_REBOOT
-import dev.shingwong08.dirtyfrag.chopin.data.KEY_SU_MANAGER
 import dev.shingwong08.dirtyfrag.chopin.data.SuManagerOption
 import dev.shingwong08.dirtyfrag.chopin.data.buildSuManagerOptions
-import dev.shingwong08.dirtyfrag.chopin.data.deviceProtectedPreferences
 import dev.shingwong08.dirtyfrag.chopin.data.findSuManagerByLabel
 import dev.shingwong08.dirtyfrag.chopin.data.findSuManagerByPackage
-import dev.shingwong08.dirtyfrag.chopin.data.readSuManager
-import dev.shingwong08.dirtyfrag.chopin.databinding.ActivityMainBinding
+import dev.shingwong08.dirtyfrag.chopin.data.readAppSettings
+import dev.shingwong08.dirtyfrag.chopin.data.writeAppSettings
 import dev.shingwong08.dirtyfrag.chopin.databinding.PartSettingSwitchBinding
+import dev.shingwong08.dirtyfrag.chopin.databinding.ScreenSettingsBinding
 
 internal class SettingsController(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding,
+    private val binding: ScreenSettingsBinding,
 ) {
     private lateinit var suManagerOptions: List<SuManagerOption>
 
@@ -37,41 +34,39 @@ internal class SettingsController(
      * Load persisted settings from device-protected preferences into the controls.
      */
     fun loadSettings() {
-        val preferences = deviceProtectedPreferences(activity)
-        val currentPackage = readSuManager(preferences)
-        val matchingOption = findSuManagerByPackage(suManagerOptions, currentPackage)
+        val settings = readAppSettings(activity)
+        val matchingOption = findSuManagerByPackage(suManagerOptions, settings.suManagerPackage)
         var displayLabel = suManagerOptions[0].label
         if (matchingOption != null) {
             displayLabel = matchingOption.label
         }
         binding.suManagerDropdown.setText(displayLabel, false)
-        binding.rowAutorun.settingSwitch.isChecked = preferences.getBoolean(KEY_AUTORUN, false)
-        binding.rowSoftReboot.settingSwitch.isChecked =
-            preferences.getBoolean(KEY_SOFT_REBOOT, false)
-        binding.rowDisableModules.settingSwitch.isChecked =
-            preferences.getBoolean(KEY_DISABLE_MODULES, false)
+        binding.rowAutorun.settingSwitch.isChecked = settings.isAutorunEnabled
+        binding.rowSoftReboot.settingSwitch.isChecked = settings.isSoftRebootEnabled
+        binding.rowDisableModules.settingSwitch.isChecked = settings.isDisableModulesEnabled
     }
 
     /**
-     * Persist current settings synchronously so bootstrap.c sees them immediately.
+     * Persist current settings synchronously so bootstrap sees them immediately.
      *
      * Returns:
      *     Boolean: true if the preferences commit succeeded, false otherwise.
      */
     fun saveSettings(): Boolean {
-        val preferences = deviceProtectedPreferences(activity)
-        val editor = preferences.edit()
         val selectedLabel = binding.suManagerDropdown.text.toString()
         val matchingOption = findSuManagerByLabel(suManagerOptions, selectedLabel)
         var packageName = DEFAULT_SU_MANAGER
         if (matchingOption != null) {
             packageName = matchingOption.packageName
         }
-        editor.putString(KEY_SU_MANAGER, packageName)
-        editor.putBoolean(KEY_AUTORUN, binding.rowAutorun.settingSwitch.isChecked)
-        editor.putBoolean(KEY_SOFT_REBOOT, binding.rowSoftReboot.settingSwitch.isChecked)
-        editor.putBoolean(KEY_DISABLE_MODULES, binding.rowDisableModules.settingSwitch.isChecked)
-        if (!editor.commit()) {
+
+        val settings = AppSettings(
+            suManagerPackage = packageName,
+            isAutorunEnabled = binding.rowAutorun.settingSwitch.isChecked,
+            isSoftRebootEnabled = binding.rowSoftReboot.settingSwitch.isChecked,
+            isDisableModulesEnabled = binding.rowDisableModules.settingSwitch.isChecked,
+        )
+        if (!writeAppSettings(activity, settings)) {
             Toast.makeText(activity, R.string.settings_save_failed, Toast.LENGTH_LONG).show()
             return false
         }

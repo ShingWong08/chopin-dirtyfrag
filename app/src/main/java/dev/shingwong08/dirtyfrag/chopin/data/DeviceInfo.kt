@@ -14,6 +14,24 @@ private const val BOOTLOADER_UNLOCKED = "Unlocked"
 // Android sets ro.boot.flash.locked to "1" when the bootloader is locked.
 private const val BOOTLOADER_LOCKED_VALUE = "1"
 
+internal data class DeviceSnapshot(
+    val selinuxStatus: String,
+    val isBootloaderLocked: Boolean,
+)
+
+/**
+ * Collect SELinux enforcement mode and bootloader lock state in one background call.
+ *
+ * Returns:
+ *     DeviceSnapshot: Snapshot containing SELinux status and bootloader lock state.
+ */
+internal fun loadDeviceSnapshot(): DeviceSnapshot {
+    return DeviceSnapshot(
+        selinuxStatus = readSelinuxStatus(),
+        isBootloaderLocked = isBootloaderLocked(),
+    )
+}
+
 /**
  * Read the current SELinux enforcement mode via getenforce.
  *

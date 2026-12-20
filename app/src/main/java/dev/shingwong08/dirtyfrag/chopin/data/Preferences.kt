@@ -2,34 +2,28 @@ package dev.shingwong08.dirtyfrag.chopin.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import dev.shingwong08.dirtyfrag.chopin.R
 
-// SharedPreferences file name; matches the XML path read by bootstrap.c.
-internal const val PREFERENCES_NAME = "dirtyfrag"
+// SharedPreferences file name; matches the XML path read by bootstrap/prefs.c.
+private const val PREFERENCES_NAME = "dirtyfrag"
 
-// Keys shared with bootstrap.c when reading app preferences from XML.
-internal const val KEY_SU_MANAGER = "su_manager"
-internal const val KEY_AUTORUN = "autorun"
-internal const val KEY_SOFT_REBOOT = "soft_reboot"
-internal const val KEY_DISABLE_MODULES = "disable_modules"
-
-// Empty string means use DirtyFrag's built-in su broker without KernelSU handoff.
-internal const val DEFAULT_SU_MANAGER = ""
+// Keys shared with bootstrap/prefs.c when reading app preferences from XML.
+private const val KEY_SU_MANAGER = "su_manager"
+private const val KEY_AUTORUN = "autorun"
+private const val KEY_SOFT_REBOOT = "soft_reboot"
+private const val KEY_DISABLE_MODULES = "disable_modules"
 
 // Logcat tag shared across all app components.
 internal const val LOG_TAG = "DirtyFrag"
 
-// Well-known package names for optional third-party SU managers.
-private const val KERNELSU_PACKAGE = "me.weishu.kernelsu"
-private const val APATCH_PACKAGE = "me.bmax.apatch"
-
-internal data class SuManagerOption(
-    val label: String,
-    val packageName: String,
+internal data class AppSettings(
+    val suManagerPackage: String,
+    val isAutorunEnabled: Boolean,
+    val isSoftRebootEnabled: Boolean,
+    val isDisableModulesEnabled: Boolean,
 )
 
 /**
- * Open the device-protected SharedPreferences store so BootReceiver and bootstrap.c
+ * Open the device-protected SharedPreferences store so BootReceiver and bootstrap
  * can read settings before credential-encrypted storage is unlocked.
  *
  * Parameters:
@@ -47,88 +41,51 @@ internal fun deviceProtectedPreferences(
 }
 
 /**
- * Read the trimmed SU manager package name, falling back to DEFAULT_SU_MANAGER.
+ * Load all user-configurable app settings from device-protected SharedPreferences.
  *
  * Parameters:
  *     Mandatory:
- *         - preferences (SharedPreferences): Device-protected app preferences.
+ *         - context (Context): Any app or component context.
  * Returns:
- *     String: Selected manager package name, or empty string for built-in su.
+ *     AppSettings: Current settings snapshot with safe defaults.
  */
-internal fun readSuManager(
-    preferences: SharedPreferences,
-): String {
+internal fun readAppSettings(
+    context: Context,
+): AppSettings {
+    val preferences = deviceProtectedPreferences(context)
     val storedManager = preferences.getString(KEY_SU_MANAGER, DEFAULT_SU_MANAGER)
-    if (storedManager == null) {
-        return DEFAULT_SU_MANAGER
+    var suManagerPackage = DEFAULT_SU_MANAGER
+    if (storedManager != null) {
+        suManagerPackage = storedManager.trim()
     }
 
-    return storedManager.trim()
-}
-
-/**
- * Build the list of SU manager choices with localized display labels.
- *
- * Parameters:
- *     Mandatory:
- *         - context (Context): Context used to resolve localized string resources.
- * Returns:
- *     List<SuManagerOption>: Built-in broker first, then supported managers.
- */
-internal fun buildSuManagerOptions(
-    context: Context,
-): List<SuManagerOption> {
-    val builtInLabel = context.getString(R.string.su_manager_builtin)
-
-    return listOf(
-        SuManagerOption(builtInLabel, DEFAULT_SU_MANAGER),
-        SuManagerOption("KernelSU", KERNELSU_PACKAGE),
-        SuManagerOption("APatch", APATCH_PACKAGE),
+    return AppSettings(
+        suManagerPackage = suManagerPackage,
+        isAutorunEnabled = preferences.getBoolean(KEY_AUTORUN, false),
+        isSoftRebootEnabled = preferences.getBoolean(KEY_SOFT_REBOOT, false),
+        isDisableModulesEnabled = preferences.getBoolean(KEY_DISABLE_MODULES, false),
     )
 }
 
 /**
- * Find the SU manager option matching a package name.
+ * Synchronously persist app settings so bootstrap sees updates immediately.
  *
  * Parameters:
  *     Mandatory:
- *         - options (List<SuManagerOption>): Available manager options.
- *         - packageName (String): Package name to match.
+ *         - context (Context): Any app or component context.
+ *         - settings (AppSettings): Setting values to commit.
  * Returns:
- *     SuManagerOption?: The matching option, or null when not found.
+ *     Boolean: true if SharedPreferences.Editor.commit() succeeded.
  */
-internal fun findSuManagerByPackage(
-    options: List<SuManagerOption>,
-    packageName: String,
-): SuManagerOption? {
-    for (eachOption in options) {
-        if (eachOption.packageName == packageName) {
-            return eachOption
-        }
-    }
+internal fun writeAppSettings(
+    context: Context,
+    settings: AppSettings,
+): Boolean {
+    val editor = deviceProtectedPreferences(context).edit()
+    editor.putString(KEY_SU_MANAGER, settings.suManagerPackage)
+    editor.putBoolean(KEY_AUTORUN, settings.isAutorunEnabled)
+    editor.putBoolean(KEY_SOFT_REBOOT, settings.isSoftRebootEnabled)
+    editor.putBoolean(KEY_DISABLE_MODULES, settings.isDisableModulesEnabled)
 
-    return null
-}
-
-/**
- * Find the SU manager option matching a dropdown label.
- *
- * Parameters:
- *     Mandatory:
- *         - options (List<SuManagerOption>): Available manager options.
- *         - label (String): Displayed dropdown label to match.
- * Returns:
- *     SuManagerOption?: The matching option, or null when not found.
- */
-internal fun findSuManagerByLabel(
-    options: List<SuManagerOption>,
-    label: String,
-): SuManagerOption? {
-    for (eachOption in options) {
-        if (eachOption.label == label) {
-            return eachOption
-        }
-    }
-
-    return null
+    return editor.commit()
 }

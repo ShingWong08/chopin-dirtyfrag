@@ -35,12 +35,12 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        logController = LogController(this, binding)
-        settingsController = SettingsController(this, binding)
-        superuserController = SuperuserController(this, binding)
+        logController = LogController(this, binding.screenLog)
+        settingsController = SettingsController(this, binding.screenSettings)
+        superuserController = SuperuserController(this, binding.screenSuperuser)
         statusController = StatusController(
             activity = this,
-            binding = binding,
+            binding = binding.screenStatus,
             onLog = logController::appendLog,
             onClearLog = logController::clearLog,
             onSaveSettings = settingsController::saveSettings,
@@ -104,26 +104,26 @@ class MainActivity : AppCompatActivity() {
         val titleRes: Int
         when (itemId) {
             R.id.nav_superuser -> {
-                selectedScreen = binding.screenSuperuser
+                selectedScreen = binding.screenSuperuser.root
                 titleRes = R.string.nav_superuser
             }
             R.id.nav_settings -> {
-                selectedScreen = binding.screenSettings
+                selectedScreen = binding.screenSettings.root
                 titleRes = R.string.nav_settings
             }
             R.id.nav_log -> {
-                selectedScreen = binding.screenLog
+                selectedScreen = binding.screenLog.root
                 titleRes = R.string.nav_log
             }
             else -> {
-                selectedScreen = binding.screenStatus
+                selectedScreen = binding.screenStatus.root
                 titleRes = R.string.app_name
             }
         }
-        binding.screenStatus.isVisible = selectedScreen === binding.screenStatus
-        binding.screenSuperuser.isVisible = selectedScreen === binding.screenSuperuser
-        binding.screenSettings.isVisible = selectedScreen === binding.screenSettings
-        binding.screenLog.isVisible = selectedScreen === binding.screenLog
+        binding.screenStatus.root.isVisible = selectedScreen === binding.screenStatus.root
+        binding.screenSuperuser.root.isVisible = selectedScreen === binding.screenSuperuser.root
+        binding.screenSettings.root.isVisible = selectedScreen === binding.screenSettings.root
+        binding.screenLog.root.isVisible = selectedScreen === binding.screenLog.root
         binding.toolbar.setTitle(titleRes)
     }
 

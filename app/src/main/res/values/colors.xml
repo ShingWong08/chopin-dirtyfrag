@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DirtyFrag light scheme — teal "root" seed, full Material 3 tonal set. -->
+    <color name="md_theme_primary">#00695B</color>
+    <color name="md_theme_on_primary">#FFFFFF</color>
+    <color name="md_theme_primary_container">#9FF2E0</color>
+    <color name="md_theme_on_primary_container">#002019</color>
+    <color name="md_theme_inverse_primary">#54DBC4</color>
+
+    <color name="md_theme_secondary">#4A635D</color>
+    <color name="md_theme_on_secondary">#FFFFFF</color>
+    <color name="md_theme_secondary_container">#CDE8E0</color>
+    <color name="md_theme_on_secondary_container">#06201B</color>
+
+    <color name="md_theme_tertiary">#43627B</color>
+    <color name="md_theme_on_tertiary">#FFFFFF</color>
+    <color name="md_theme_tertiary_container">#C9E6FF</color>
+    <color name="md_theme_on_tertiary_container">#001E31</color>
+
+    <color name="md_theme_error">#BA1A1A</color>
+    <color name="md_theme_on_error">#FFFFFF</color>
+    <color name="md_theme_error_container">#FFDAD6</color>
+    <color name="md_theme_on_error_container">#410002</color>
+
+    <color name="md_theme_background">#F5FBF8</color>
+    <color name="md_theme_on_background">#171D1B</color>
+    <color name="md_theme_surface">#F5FBF8</color>
+    <color name="md_theme_on_surface">#171D1B</color>
+    <color name="md_theme_surface_variant">#DAE5E0</color>
+    <color name="md_theme_on_surface_variant">#3F4945</color>
+    <color name="md_theme_inverse_surface">#2B3230</color>
+    <color name="md_theme_inverse_on_surface">#ECF2EF</color>
+
+    <color name="md_theme_surface_container_lowest">#FFFFFF</color>
+    <color name="md_theme_surface_container_low">#EFF5F2</color>
+    <color name="md_theme_surface_container">#E9F0ED</color>
+    <color name="md_theme_surface_container_high">#E4EAE7</color>
+    <color name="md_theme_surface_container_highest">#DEE4E1</color>
+
+    <color name="md_theme_outline">#6F7975</color>
+    <color name="md_theme_outline_variant">#BEC9C4</color>
+
+    <!-- Status accents, deliberately shared between light and dark via -night override. -->
+    <color name="status_idle">#3F4945</color>
+    <color name="status_success">#1F8A4C</color>
+    <color name="status_error">#C62828</color>
+    <color name="status_running">#C77800</color>
+
+    <!-- Terminal log panel — always dark, in both light and dark themes. -->
+    <color name="log_surface">#0F1A17</color>
+    <color name="log_surface_border">#24322E</color>
+    <color name="log_on_surface">#9FD6C7</color>
+    <color name="log_dim">#5E7A72</color>
+</resources>

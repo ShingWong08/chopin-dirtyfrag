@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DirtyFrag</string>
+
+    <!-- 底部導覽 -->
+    <string name="nav_status">狀態</string>
+    <string name="nav_superuser">超級使用者</string>
+    <string name="nav_settings">設定</string>
+    <string name="nav_log">日誌</string>
+
+    <!-- 區段標題 -->
+    <string name="section_device">裝置</string>
+    <string name="section_apps">可用 Root 的 App</string>
+    <string name="section_behaviour">行為</string>
+    <string name="section_su_manager">KernelSU 整合</string>
+
+    <!-- 狀態 -->
+    <string name="root_status">Root 狀態</string>
+    <string name="status_not_rooted">未 Root</string>
+    <string name="status_rooted">已 Root</string>
+    <string name="status_running">Root 中…</string>
+    <string name="status_failed">失敗</string>
+    <string name="status_detail_idle">點按「取得 Root 權限」以獲得臨時 Root，重新開機後會失效。</string>
+    <string name="status_detail_running">正在利用核心漏洞，需要數秒。</string>
+    <string name="status_detail_rooted">臨時 Root 已生效，重新開機後會失效。</string>
+    <string name="status_detail_failed">漏洞利用未完成，開啟日誌查看詳情。</string>
+    <string name="status_detail_cancelled">你已停止漏洞利用，開啟日誌查看詳情。</string>
+
+    <string name="btn_root">取得 Root 權限</string>
+    <string name="btn_stop">停止</string>
+
+    <!-- 裝置資訊 -->
+    <string name="device_info">裝置資訊</string>
+    <string name="label_model">型號</string>
+    <string name="label_android">Android 版本</string>
+    <string name="label_kernel">核心版本</string>
+    <string name="label_security_patch">安全性修補程式</string>
+    <string name="label_selinux">SELinux</string>
+    <string name="label_bootloader">Bootloader</string>
+
+    <!-- 設定 -->
+    <string name="settings_title">設定</string>
+    <string name="pref_su_manager">SU 管理器包名</string>
+    <string name="pref_su_manager_desc">KernelSU 整合為可選功能；不安裝也可使用 DirtyFrag 自帶的 su 服務。</string>
+    <string name="pref_soft_reboot">軟重啟</string>
+    <string name="pref_soft_reboot_desc">需要 KernelSU 管理器；沒有管理器時請保持關閉。</string>
+    <string name="pref_disable_modules">停用模組</string>
+    <string name="pref_disable_modules_desc">啟動前停用所有 KSU 模組（救磚用）。</string>
+    <string name="pref_autorun">開機自啟</string>
+    <string name="pref_autorun_desc">裝置啟動時自動執行漏洞利用。</string>
+
+    <!-- 超級使用者 -->
+    <string name="root_access_title">臨時 Root 權限</string>
+    <string name="root_access_description">只有你在這裡允許的 App 才可以執行 su。重新開機後權限會消失。這是 DirtyFrag 的權限管理，並非 KernelSU。</string>
+    <string name="root_access_adb_shell">允許 ADB shell</string>
+    <string name="root_access_adb_shell_desc">Shell 使用者 · uid 2000</string>
+    <string name="root_access_loading">正在載入已安裝的 App…</string>
+    <string name="root_access_no_apps">找不到可管理的 App。</string>
+    <string name="root_access_uid">UID %1$d</string>
+    <string name="root_access_ready">Root 服務已就緒。</string>
+    <string name="root_access_unavailable">已取得 Root，但 su 服務未能啟動。可透過 ADB 查看 /data/local/tmp/dirtyfrag-rootd.log。</string>
+    <string name="root_access_save_failed">無法儲存 Root 權限。</string>
+    <string name="root_access_probe_timeout">Root 服務探測逾時。</string>
+    <string name="root_access_probe_failed">Root 服務探測失敗（退出碼 %1$d）：%2$s</string>
+    <string name="root_access_probe_exception">Root 服務探測錯誤：%1$s</string>
+    <string name="settings_save_failed">無法儲存設定。</string>
+
+    <!-- 日誌 -->
+    <string name="log_title">日誌</string>
+    <string name="log_empty">暫無日誌輸出。</string>
+    <string name="save_log">儲存</string>
+    <string name="log_saved">日誌已儲存至 %1$s</string>
+</resources>

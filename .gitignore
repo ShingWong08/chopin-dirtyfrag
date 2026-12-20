@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Kotlin
+.kotlin/
+
+# NDK / CMake
+app/.cxx/
+
+# Local properties (SDK path, signing)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Prebuilt kernel (too large for git; distribute separately)
+kernel.gz
+
+# OS
+Thumbs.db
+.DS_Store

@@ -17,6 +17,8 @@ local.properties
 *.iml
 .vscode/
 
+# Kernel
+kernel.gz
 
 # OS
 Thumbs.db

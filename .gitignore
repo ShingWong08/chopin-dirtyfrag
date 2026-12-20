@@ -17,8 +17,6 @@ local.properties
 *.iml
 .vscode/
 
-# Prebuilt kernel (too large for git; distribute separately)
-kernel.gz
 
 # OS
 Thumbs.db

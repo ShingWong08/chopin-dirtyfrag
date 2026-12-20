@@ -3,8 +3,8 @@
  *
  * SPDX-License-Identifier: GPL-2.0-only
  */
-#ifndef CHOPINROOT_SU_PROTOCOL_H
-#define CHOPINROOT_SU_PROTOCOL_H
+#ifndef DIRTYFRAG_SU_PROTOCOL_H
+#define DIRTYFRAG_SU_PROTOCOL_H
 
 #include <errno.h>
 #include <stddef.h>
@@ -14,17 +14,17 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-/* Abstract socket name where the root daemon accepts su connections. */
+/* Abstract Unix socket name where rootd accepts su connections. */
 #define SU_SOCKET_NAME "dirtyfrag-su"
-/* Rejects clients that do not speak this protocol. */
+/* Protocol magic rejecting peers that do not speak DirtyFrag's su wire format. */
 #define SU_REQUEST_MAGIC 0x43525355u
-/* Keeps command buffers bounded while allowing typical shell one-liners. */
+/* Bounds command allocations while accommodating typical shell one-liners. */
 #define SU_MAX_COMMAND_SIZE 32768u
-/* Set for an interactive shell; otherwise commandLength selects sh -c. */
+/* Requests an interactive shell; otherwise commandLength selects sh -c. */
 #define SU_FLAG_INTERACTIVE 1u
-/* Output chunks never exceed this size; a zero length starts the status frame. */
+/* Largest output chunk per frame; zero length introduces the exit status frame. */
 #define SU_MAX_FRAME_SIZE 8192u
-/* Server replies with one byte before reading the su request. */
+/* Single-byte authorization reply sent before reading the request header. */
 #define SU_AUTH_ALLOWED 0u
 #define SU_AUTH_DENIED 1u
 
@@ -37,7 +37,7 @@ struct SuRequest {
 _Static_assert(sizeof(struct SuRequest) == 12, "SuRequest must stay 12 bytes");
 
 /**
- * Fill an AF_UNIX address for the broker's abstract socket.
+ * Populate an AF_UNIX address for the broker's abstract socket.
  *
  * Parameters:
  *     Mandatory:
@@ -45,16 +45,19 @@ _Static_assert(sizeof(struct SuRequest) == 12, "SuRequest must stay 12 bytes");
  * Returns:
  *     socklen_t: Address length to pass to bind() or connect().
  */
-static inline socklen_t createSuSocketAddress(struct sockaddr_un *address) {
+static inline socklen_t createSuSocketAddress(
+    struct sockaddr_un *address
+) {
     memset(address, 0, sizeof(*address));
     address->sun_family = AF_UNIX;
     address->sun_path[0] = '\0';
     memcpy(address->sun_path + 1, SU_SOCKET_NAME, sizeof(SU_SOCKET_NAME) - 1);
+
     return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + sizeof(SU_SOCKET_NAME));
 }
 
 /**
- * Write the complete buffer, retrying interrupted writes.
+ * Write the full buffer to a descriptor, retrying interrupted writes.
  *
  * Parameters:
  *     Mandatory:
@@ -64,24 +67,34 @@ static inline socklen_t createSuSocketAddress(struct sockaddr_un *address) {
  * Returns:
  *     int: 0 on success, -1 when the descriptor fails.
  */
-static inline int writeAll(int fileDescriptor, const void *buffer, size_t byteCount) {
+static inline int writeAll(
+    int fileDescriptor,
+    const void *buffer,
+    size_t byteCount
+) {
     const char *nextByte = buffer;
     size_t bytesWritten = 0;
 
     while (bytesWritten < byteCount) {
-        ssize_t result = write(fileDescriptor, nextByte + bytesWritten,
-                               byteCount - bytesWritten);
-        if (result < 0 && errno == EINTR)
+        ssize_t result = write(
+            fileDescriptor,
+            nextByte + bytesWritten,
+            byteCount - bytesWritten
+        );
+        if (result < 0 && errno == EINTR) {
             continue;
-        if (result <= 0)
+        }
+        if (result <= 0) {
             return -1;
+        }
         bytesWritten += (size_t)result;
     }
+
     return 0;
 }
 
 /**
- * Read the complete buffer, retrying interrupted reads.
+ * Read exactly byteCount bytes from a descriptor, retrying interrupted reads.
  *
  * Parameters:
  *     Mandatory:
@@ -91,19 +104,29 @@ static inline int writeAll(int fileDescriptor, const void *buffer, size_t byteCo
  * Returns:
  *     int: 0 on success, -1 on EOF or error.
  */
-static inline int readAll(int fileDescriptor, void *buffer, size_t byteCount) {
+static inline int readAll(
+    int fileDescriptor,
+    void *buffer,
+    size_t byteCount
+) {
     char *nextByte = buffer;
     size_t bytesRead = 0;
 
     while (bytesRead < byteCount) {
-        ssize_t result = read(fileDescriptor, nextByte + bytesRead,
-                              byteCount - bytesRead);
-        if (result < 0 && errno == EINTR)
+        ssize_t result = read(
+            fileDescriptor,
+            nextByte + bytesRead,
+            byteCount - bytesRead
+        );
+        if (result < 0 && errno == EINTR) {
             continue;
-        if (result <= 0)
+        }
+        if (result <= 0) {
             return -1;
+        }
         bytesRead += (size_t)result;
     }
+
     return 0;
 }
 

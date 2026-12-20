@@ -40,10 +40,7 @@
     <color name="md_theme_outline">#6F7975</color>
     <color name="md_theme_outline_variant">#BEC9C4</color>
 
-    <!-- Status accents, deliberately shared between light and dark via -night override. -->
-    <color name="status_idle">#3F4945</color>
-    <color name="status_success">#1F8A4C</color>
-    <color name="status_error">#C62828</color>
+    <!-- Status accent used while running; overridden in values-night. -->
     <color name="status_running">#C77800</color>
 
     <!-- Log text colors — light theme. -->

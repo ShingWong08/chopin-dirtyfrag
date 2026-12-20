@@ -28,7 +28,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- ============================ STATUS ============================ -->
+        <!-- Status -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/screenStatus"
             android:layout_width="match_parent"
@@ -148,7 +148,7 @@
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
-        <!-- ========================== SUPERUSER ========================== -->
+        <!-- Superuser -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/screenSuperuser"
             android:layout_width="match_parent"
@@ -264,7 +264,7 @@
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
-        <!-- =========================== SETTINGS =========================== -->
+        <!-- Settings -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/screenSettings"
             android:layout_width="match_parent"
@@ -358,7 +358,7 @@
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
-        <!-- ============================= LOG ============================= -->
+        <!-- Log -->
         <LinearLayout
             android:id="@+id/screenLog"
             android:layout_width="match_parent"

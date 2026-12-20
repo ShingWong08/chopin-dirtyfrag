@@ -10,7 +10,6 @@
 
     <!-- 區段標題 -->
     <string name="section_device">裝置</string>
-    <string name="section_apps">可用 Root 的 App</string>
     <string name="section_behaviour">行為</string>
     <string name="section_su_manager">KernelSU 整合</string>
 
@@ -29,8 +28,13 @@
     <string name="btn_root">取得 Root 權限</string>
     <string name="btn_stop">停止</string>
 
+    <!-- 確認對話框 -->
+    <string name="confirm_root_title">要 Root %1$s 嗎？</string>
+    <string name="confirm_root_message">這將利用 CVE-2026-43284 取得臨時 Root 權限，重新開機後會失效。此過程僅修改核心分頁快取，不會對裝置造成永久更改。</string>
+    <string name="confirm_root_action">Root</string>
+    <string name="confirm_cancel">取消</string>
+
     <!-- 裝置資訊 -->
-    <string name="device_info">裝置資訊</string>
     <string name="label_model">型號</string>
     <string name="label_android">Android 版本</string>
     <string name="label_kernel">核心版本</string>
@@ -39,7 +43,7 @@
     <string name="label_bootloader">Bootloader</string>
 
     <!-- 設定 -->
-    <string name="settings_title">設定</string>
+    <string name="su_manager_builtin">DirtyFrag（內建）</string>
     <string name="pref_su_manager">SU 管理器包名</string>
     <string name="pref_su_manager_desc">KernelSU 整合為可選功能；不安裝也可使用 DirtyFrag 自帶的 su 服務。</string>
     <string name="pref_soft_reboot">軟重啟</string>
@@ -50,7 +54,6 @@
     <string name="pref_autorun_desc">裝置啟動時自動執行漏洞利用。</string>
 
     <!-- 超級使用者 -->
-    <string name="root_access_title">臨時 Root 權限</string>
     <string name="root_access_description">只有你在這裡允許的 App 才可以執行 su。重新開機後權限會消失。這是 DirtyFrag 的權限管理，並非 KernelSU。</string>
     <string name="root_access_adb_shell">允許 ADB shell</string>
     <string name="root_access_adb_shell_desc">Shell 使用者 · uid 2000</string>

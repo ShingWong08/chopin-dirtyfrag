@@ -1,12 +1,24 @@
 /*
  * Minimal AES-256 ECB single-block decrypt (FIPS 197).
- * Used to compute the IV that makes CBC decryption produce the desired content.
+ * Key expansion is separated from block decryption so callers expand once.
+ *
  * SPDX-License-Identifier: GPL-2.0-only
  */
 #pragma once
+
 #include <stdint.h>
 
-static const uint8_t _sbox[256] = {
+/* FIPS 197 sizes for AES-256. */
+#define AES_KEY_BYTES 32
+#define AES_BLOCK_BYTES 16
+#define AES_KEY_WORDS 8
+#define AES_ROUND_COUNT 14
+#define AES_ROUND_KEY_WORDS 60
+/* Irreducible polynomial reduction constant for GF(2^8). */
+#define AES_REDUCTION_POLY 0x1b
+
+/* FIPS 197 forward substitution box. */
+static const uint8_t AES_SBOX[256] = {
     0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
     0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
     0xb7,0xfd,0x93,0x26,0x36,0x3f,0xf7,0xcc,0x34,0xa5,0xe5,0xf1,0x71,0xd8,0x31,0x15,
@@ -22,10 +34,11 @@ static const uint8_t _sbox[256] = {
     0xba,0x78,0x25,0x2e,0x1c,0xa6,0xb4,0xc6,0xe8,0xdd,0x74,0x1f,0x4b,0xbd,0x8b,0x8a,
     0x70,0x3e,0xb5,0x66,0x48,0x03,0xf6,0x0e,0x61,0x35,0x57,0xb9,0x86,0xc1,0x1d,0x9e,
     0xe1,0xf8,0x98,0x11,0x69,0xd9,0x8e,0x94,0x9b,0x1e,0x87,0xe9,0xce,0x55,0x28,0xdf,
-    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16
+    0x8c,0xa1,0x89,0x0d,0xbf,0xe6,0x42,0x68,0x41,0x99,0x2d,0x0f,0xb0,0x54,0xbb,0x16,
 };
 
-static const uint8_t _isbox[256] = {
+/* FIPS 197 inverse substitution box. */
+static const uint8_t AES_INV_SBOX[256] = {
     0x52,0x09,0x6a,0xd5,0x30,0x36,0xa5,0x38,0xbf,0x40,0xa3,0x9e,0x81,0xf3,0xd7,0xfb,
     0x7c,0xe3,0x39,0x82,0x9b,0x2f,0xff,0x87,0x34,0x8e,0x43,0x44,0xc4,0xde,0xe9,0xcb,
     0x54,0x7b,0x94,0x32,0xa6,0xc2,0x23,0x3d,0xee,0x4c,0x95,0x0b,0x42,0xfa,0xc3,0x4e,
@@ -41,107 +54,259 @@ static const uint8_t _isbox[256] = {
     0x1f,0xdd,0xa8,0x33,0x88,0x07,0xc7,0x31,0xb1,0x12,0x10,0x59,0x27,0x80,0xec,0x5f,
     0x60,0x51,0x7f,0xa9,0x19,0xb5,0x4a,0x0d,0x2d,0xe5,0x7a,0x9f,0x93,0xc9,0x9c,0xef,
     0xa0,0xe0,0x3b,0x4d,0xae,0x2a,0xf5,0xb0,0xc8,0xeb,0xbb,0x3c,0x83,0x53,0x99,0x61,
-    0x17,0x2b,0x04,0x7e,0xba,0x77,0xd6,0x26,0xe1,0x69,0x14,0x63,0x55,0x21,0x0c,0x7d
+    0x17,0x2b,0x04,0x7e,0xba,0x77,0xd6,0x26,0xe1,0x69,0x14,0x63,0x55,0x21,0x0c,0x7d,
 };
 
-static const uint8_t _rcon[11] = {0x00,0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36};
+/* FIPS 197 round constants used during key expansion. */
+static const uint8_t AES_RCON[11] = {
+    0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36,
+};
 
-static inline uint8_t _xtime(uint8_t octet) {
-    return (uint8_t)((octet << 1) ^ (octet >> 7 ? 0x1b : 0));
-}
+static inline void addRoundKey(
+    uint8_t state[AES_BLOCK_BYTES],
+    const uint32_t *roundKey
+);
+static inline void inverseShiftRows(
+    uint8_t state[AES_BLOCK_BYTES]
+);
+static inline void inverseSubBytes(
+    uint8_t state[AES_BLOCK_BYTES]
+);
+static inline void inverseMixColumns(
+    uint8_t state[AES_BLOCK_BYTES]
+);
+static inline uint8_t galoisMultiply(
+    uint8_t firstByte,
+    uint8_t secondByte
+);
+static inline uint8_t multiplyByTwo(
+    uint8_t octet
+);
 
-static inline uint8_t _gmul(uint8_t first, uint8_t second) {
-    uint8_t result = 0;
-    for (int bitIndex = 0; bitIndex < 8; bitIndex++) {
-        if (second & 1) result ^= first;
-        first = _xtime(first);
-        second >>= 1;
+/**
+ * Expand a 256-bit AES key into 60 32-bit round key words.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - key (const uint8_t[32]): Raw AES-256 key bytes.
+ *         - roundKeys (uint32_t[60]): Receives expanded round key words.
+ */
+static void aes256ExpandKey(
+    const uint8_t key[AES_KEY_BYTES],
+    uint32_t roundKeys[AES_ROUND_KEY_WORDS]
+) {
+    for (int wordIndex = 0; wordIndex < AES_KEY_WORDS; wordIndex++) {
+        roundKeys[wordIndex] =
+            ((uint32_t)key[4 * wordIndex] << 24) |
+            ((uint32_t)key[4 * wordIndex + 1] << 16) |
+            ((uint32_t)key[4 * wordIndex + 2] << 8) |
+            (uint32_t)key[4 * wordIndex + 3];
     }
-    return result;
-}
 
-static void _aes256Expand(const uint8_t key[32], uint32_t roundKeys[60]) {
-    for (int wordIndex = 0; wordIndex < 8; wordIndex++)
-        roundKeys[wordIndex] = ((uint32_t)key[4 * wordIndex] << 24) |
-                               ((uint32_t)key[4 * wordIndex + 1] << 16) |
-                               ((uint32_t)key[4 * wordIndex + 2] << 8) |
-                                key[4 * wordIndex + 3];
-
-    for (int wordIndex = 8; wordIndex < 60; wordIndex++) {
-        uint32_t temp = roundKeys[wordIndex - 1];
-        if (wordIndex % 8 == 0) {
-            temp = ((uint32_t)_sbox[(temp >> 16) & 0xff] << 24) |
-                   ((uint32_t)_sbox[(temp >> 8) & 0xff] << 16) |
-                   ((uint32_t)_sbox[temp & 0xff] << 8) |
-                    (uint32_t)_sbox[(temp >> 24) & 0xff];
-            temp ^= (uint32_t)_rcon[wordIndex / 8] << 24;
-        } else if (wordIndex % 8 == 4) {
-            temp = ((uint32_t)_sbox[(temp >> 24) & 0xff] << 24) |
-                   ((uint32_t)_sbox[(temp >> 16) & 0xff] << 16) |
-                   ((uint32_t)_sbox[(temp >> 8) & 0xff] << 8) |
-                    (uint32_t)_sbox[temp & 0xff];
+    for (int wordIndex = AES_KEY_WORDS; wordIndex < AES_ROUND_KEY_WORDS; wordIndex++) {
+        uint32_t previousWord = roundKeys[wordIndex - 1];
+        if (wordIndex % AES_KEY_WORDS == 0) {
+            previousWord =
+                ((uint32_t)AES_SBOX[(previousWord >> 16) & 0xff] << 24) |
+                ((uint32_t)AES_SBOX[(previousWord >> 8) & 0xff] << 16) |
+                ((uint32_t)AES_SBOX[previousWord & 0xff] << 8) |
+                (uint32_t)AES_SBOX[(previousWord >> 24) & 0xff];
+            previousWord ^= (uint32_t)AES_RCON[wordIndex / AES_KEY_WORDS] << 24;
+        } else if (wordIndex % AES_KEY_WORDS == 4) {
+            previousWord =
+                ((uint32_t)AES_SBOX[(previousWord >> 24) & 0xff] << 24) |
+                ((uint32_t)AES_SBOX[(previousWord >> 16) & 0xff] << 16) |
+                ((uint32_t)AES_SBOX[(previousWord >> 8) & 0xff] << 8) |
+                (uint32_t)AES_SBOX[previousWord & 0xff];
         }
-        roundKeys[wordIndex] = roundKeys[wordIndex - 8] ^ temp;
-    }
-}
-
-static inline void _addRoundKey(uint8_t state[16], const uint32_t *roundKey) {
-    for (int column = 0; column < 4; column++) {
-        state[4 * column]     ^= (roundKey[column] >> 24) & 0xff;
-        state[4 * column + 1] ^= (roundKey[column] >> 16) & 0xff;
-        state[4 * column + 2] ^= (roundKey[column] >> 8) & 0xff;
-        state[4 * column + 3] ^=  roundKey[column] & 0xff;
-    }
-}
-
-static inline void _invShiftRows(uint8_t state[16]) {
-    uint8_t temp;
-    temp = state[13]; state[13] = state[9]; state[9] = state[5]; state[5] = state[1]; state[1] = temp;
-    temp = state[2]; state[2] = state[10]; state[10] = temp;
-    temp = state[6]; state[6] = state[14]; state[14] = temp;
-    temp = state[3]; state[3] = state[7]; state[7] = state[11]; state[11] = state[15]; state[15] = temp;
-}
-
-static inline void _invSubBytes(uint8_t state[16]) {
-    for (int byteIndex = 0; byteIndex < 16; byteIndex++)
-        state[byteIndex] = _isbox[state[byteIndex]];
-}
-
-static inline void _invMixColumns(uint8_t state[16]) {
-    for (int column = 0; column < 4; column++) {
-        uint8_t s0 = state[4 * column], s1 = state[4 * column + 1];
-        uint8_t s2 = state[4 * column + 2], s3 = state[4 * column + 3];
-        state[4 * column]     = _gmul(0x0e, s0) ^ _gmul(0x0b, s1) ^ _gmul(0x0d, s2) ^ _gmul(0x09, s3);
-        state[4 * column + 1] = _gmul(0x09, s0) ^ _gmul(0x0e, s1) ^ _gmul(0x0b, s2) ^ _gmul(0x0d, s3);
-        state[4 * column + 2] = _gmul(0x0d, s0) ^ _gmul(0x09, s1) ^ _gmul(0x0e, s2) ^ _gmul(0x0b, s3);
-        state[4 * column + 3] = _gmul(0x0b, s0) ^ _gmul(0x0d, s1) ^ _gmul(0x09, s2) ^ _gmul(0x0e, s3);
+        roundKeys[wordIndex] = roundKeys[wordIndex - AES_KEY_WORDS] ^ previousWord;
     }
 }
 
 /**
- * AES-256 ECB single-block decrypt: ciphertext[16] -> plaintext[16].
+ * Decrypt a single 16-byte block using pre-expanded AES-256 round keys.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - roundKeys (const uint32_t[60]): Expanded key schedule from aes256ExpandKey().
+ *         - ciphertext (const uint8_t[16]): Input encrypted block.
+ *         - plaintext (uint8_t[16]): Receives decrypted block.
  */
-static void aes256EcbDecrypt(const uint8_t key[32], const uint8_t ciphertext[16], uint8_t plaintext[16]) {
-    uint32_t roundKeys[60];
-    _aes256Expand(key, roundKeys);
-
-    uint8_t state[16];
-    for (int byteIndex = 0; byteIndex < 16; byteIndex++)
+static void aes256DecryptBlock(
+    const uint32_t roundKeys[AES_ROUND_KEY_WORDS],
+    const uint8_t ciphertext[AES_BLOCK_BYTES],
+    uint8_t plaintext[AES_BLOCK_BYTES]
+) {
+    uint8_t state[AES_BLOCK_BYTES];
+    for (int byteIndex = 0; byteIndex < AES_BLOCK_BYTES; byteIndex++) {
         state[byteIndex] = ciphertext[byteIndex];
-
-    _addRoundKey(state, &roundKeys[56]);
-
-    for (int round = 13; round >= 1; round--) {
-        _invShiftRows(state);
-        _invSubBytes(state);
-        _addRoundKey(state, &roundKeys[4 * round]);
-        _invMixColumns(state);
     }
 
-    _invShiftRows(state);
-    _invSubBytes(state);
-    _addRoundKey(state, &roundKeys[0]);
+    addRoundKey(state, &roundKeys[AES_ROUND_COUNT * 4]);
 
-    for (int byteIndex = 0; byteIndex < 16; byteIndex++)
+    for (int roundNumber = AES_ROUND_COUNT - 1; roundNumber >= 1; roundNumber--) {
+        inverseShiftRows(state);
+        inverseSubBytes(state);
+        addRoundKey(state, &roundKeys[4 * roundNumber]);
+        inverseMixColumns(state);
+    }
+
+    inverseShiftRows(state);
+    inverseSubBytes(state);
+    addRoundKey(state, &roundKeys[0]);
+
+    for (int byteIndex = 0; byteIndex < AES_BLOCK_BYTES; byteIndex++) {
         plaintext[byteIndex] = state[byteIndex];
+    }
+}
+
+/**
+ * XOR one 4-word round key into the 16-byte AES state matrix.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - state (uint8_t[16]): AES state updated in place.
+ *         - roundKey (const uint32_t *): Pointer to 4 consecutive round key words.
+ */
+static inline void addRoundKey(
+    uint8_t state[AES_BLOCK_BYTES],
+    const uint32_t *roundKey
+) {
+    for (int column = 0; column < 4; column++) {
+        state[4 * column] ^= (uint8_t)((roundKey[column] >> 24) & 0xff);
+        state[4 * column + 1] ^= (uint8_t)((roundKey[column] >> 16) & 0xff);
+        state[4 * column + 2] ^= (uint8_t)((roundKey[column] >> 8) & 0xff);
+        state[4 * column + 3] ^= (uint8_t)(roundKey[column] & 0xff);
+    }
+}
+
+/**
+ * Apply the FIPS 197 inverse row permutation to the state matrix.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - state (uint8_t[16]): AES state updated in place.
+ */
+static inline void inverseShiftRows(
+    uint8_t state[AES_BLOCK_BYTES]
+) {
+    uint8_t savedByte = state[13];
+    state[13] = state[9];
+    state[9] = state[5];
+    state[5] = state[1];
+    state[1] = savedByte;
+
+    savedByte = state[2];
+    state[2] = state[10];
+    state[10] = savedByte;
+
+    savedByte = state[6];
+    state[6] = state[14];
+    state[14] = savedByte;
+
+    savedByte = state[3];
+    state[3] = state[7];
+    state[7] = state[11];
+    state[11] = state[15];
+    state[15] = savedByte;
+}
+
+/**
+ * Substitute each state byte through the inverse AES S-box.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - state (uint8_t[16]): AES state updated in place.
+ */
+static inline void inverseSubBytes(
+    uint8_t state[AES_BLOCK_BYTES]
+) {
+    for (int byteIndex = 0; byteIndex < AES_BLOCK_BYTES; byteIndex++) {
+        state[byteIndex] = AES_INV_SBOX[state[byteIndex]];
+    }
+}
+
+/**
+ * Apply the FIPS 197 inverse column mixing transformation in GF(2^8).
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - state (uint8_t[16]): AES state updated in place.
+ */
+static inline void inverseMixColumns(
+    uint8_t state[AES_BLOCK_BYTES]
+) {
+    for (int column = 0; column < 4; column++) {
+        uint8_t rowZero = state[4 * column];
+        uint8_t rowOne = state[4 * column + 1];
+        uint8_t rowTwo = state[4 * column + 2];
+        uint8_t rowThree = state[4 * column + 3];
+
+        state[4 * column] =
+            galoisMultiply(0x0e, rowZero) ^
+            galoisMultiply(0x0b, rowOne) ^
+            galoisMultiply(0x0d, rowTwo) ^
+            galoisMultiply(0x09, rowThree);
+        state[4 * column + 1] =
+            galoisMultiply(0x09, rowZero) ^
+            galoisMultiply(0x0e, rowOne) ^
+            galoisMultiply(0x0b, rowTwo) ^
+            galoisMultiply(0x0d, rowThree);
+        state[4 * column + 2] =
+            galoisMultiply(0x0d, rowZero) ^
+            galoisMultiply(0x09, rowOne) ^
+            galoisMultiply(0x0e, rowTwo) ^
+            galoisMultiply(0x0b, rowThree);
+        state[4 * column + 3] =
+            galoisMultiply(0x0b, rowZero) ^
+            galoisMultiply(0x0d, rowOne) ^
+            galoisMultiply(0x09, rowTwo) ^
+            galoisMultiply(0x0e, rowThree);
+    }
+}
+
+/**
+ * Multiply two bytes in GF(2^8) modulo the AES irreducible polynomial.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - firstByte (uint8_t): Multiplicand.
+ *         - secondByte (uint8_t): Multiplier.
+ * Returns:
+ *     uint8_t: Product in GF(2^8).
+ */
+static inline uint8_t galoisMultiply(
+    uint8_t firstByte,
+    uint8_t secondByte
+) {
+    uint8_t product = 0;
+    for (int bitIndex = 0; bitIndex < 8; bitIndex++) {
+        if ((secondByte & 1u) != 0) {
+            product ^= firstByte;
+        }
+        firstByte = multiplyByTwo(firstByte);
+        secondByte >>= 1;
+    }
+
+    return product;
+}
+
+/**
+ * Multiply a byte by x (2) in GF(2^8) with conditional reduction.
+ *
+ * Parameters:
+ *     Mandatory:
+ *         - octet (uint8_t): Input field element.
+ * Returns:
+ *     uint8_t: Doubled and reduced field element.
+ */
+static inline uint8_t multiplyByTwo(
+    uint8_t octet
+) {
+    uint8_t shifted = (uint8_t)(octet << 1);
+    if ((octet >> 7) != 0) {
+        shifted ^= AES_REDUCTION_POLY;
+    }
+
+    return shifted;
 }

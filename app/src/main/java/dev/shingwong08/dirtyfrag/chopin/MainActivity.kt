@@ -20,7 +20,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settingsController: SettingsController
     private lateinit var logController: LogController
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    /**
+     * Initialize dynamic colors, view binding, controllers, navigation, and bar contrast.
+     *
+     * Parameters:
+     *     Optional:
+     *         - savedInstanceState (Bundle?): Saved activity state from the system.
+     */
+    override fun onCreate(
+        savedInstanceState: Bundle?,
+    ) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -46,31 +55,51 @@ class MainActivity : AppCompatActivity() {
         applySystemBarIconContrast()
     }
 
+    /**
+     * Refresh the eligible app list whenever the activity returns to the foreground.
+     */
     override fun onResume() {
         super.onResume()
         superuserController.populateRootAppList()
     }
 
+    /**
+     * Persist settings before the activity leaves the foreground.
+     */
     override fun onPause() {
         super.onPause()
         settingsController.saveSettings()
     }
 
+    /**
+     * Stop active exploit work when the activity is destroyed.
+     */
     override fun onDestroy() {
         statusController.shutdown()
         super.onDestroy()
     }
 
+    /**
+     * Wire bottom navigation selection to switch visible screens and toolbar title.
+     */
     private fun setupNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
             showDestination(item.itemId)
             true
         }
-        binding.bottomNav.selectedItemId = R.id.nav_status
         showDestination(R.id.nav_status)
     }
 
-    private fun showDestination(itemId: Int) {
+    /**
+     * Display the screen matching a bottom navigation menu ID and update the toolbar title.
+     *
+     * Parameters:
+     *     Mandatory:
+     *         - itemId (Int): Selected menu item resource ID.
+     */
+    private fun showDestination(
+        itemId: Int,
+    ) {
         val selectedScreen: View
         val titleRes: Int
         when (itemId) {
@@ -98,6 +127,9 @@ class MainActivity : AppCompatActivity() {
         binding.toolbar.setTitle(titleRes)
     }
 
+    /**
+     * Match system bar icon luminance with the active light or dark theme.
+     */
     private fun applySystemBarIconContrast() {
         val nightFlags = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val isLightTheme = nightFlags != Configuration.UI_MODE_NIGHT_YES

@@ -1,31 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DirtyFrag</string>
-    <string name="device_info">设备信息</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_status">状态</string>
+    <string name="nav_superuser">超级用户</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_log">日志</string>
+
+    <!-- 区块标题 -->
+    <string name="section_device">设备</string>
+    <string name="section_behaviour">行为</string>
+    <string name="section_su_manager">KernelSU 集成</string>
+
+    <!-- 状态 -->
     <string name="root_status">Root 状态</string>
     <string name="status_not_rooted">未 Root</string>
     <string name="status_rooted">已 Root</string>
     <string name="status_running">运行中…</string>
     <string name="status_failed">失败</string>
+    <string name="status_detail_idle">点击「获取 Root」以获得临时 Root，重启后会失效。</string>
+    <string name="status_detail_running">正在利用内核漏洞，需要几秒钟。</string>
+    <string name="status_detail_rooted">临时 Root 已生效，重启后会失效。</string>
+    <string name="status_detail_failed">漏洞利用未完成，打开日志查看详情。</string>
+    <string name="status_detail_cancelled">你已停止漏洞利用，打开日志查看详情。</string>
+
     <string name="btn_root">获取 Root</string>
     <string name="btn_stop">停止</string>
+
+    <!-- 确认对话框 -->
+    <string name="confirm_root_title">要 Root %1$s 吗？</string>
+    <string name="confirm_root_message">这将利用 CVE-2026-43284 获取临时 Root 权限，重启后会失效。此过程仅修改内核页缓存，不会对设备造成永久更改。</string>
+    <string name="confirm_root_action">Root</string>
+    <string name="confirm_cancel">取消</string>
+
+    <!-- 设备信息 -->
     <string name="label_model">型号</string>
     <string name="label_android">Android 版本</string>
     <string name="label_kernel">内核版本</string>
     <string name="label_security_patch">安全补丁</string>
     <string name="label_selinux">SELinux</string>
     <string name="label_bootloader">Bootloader</string>
-    <string name="settings_title">设置</string>
-    <string name="pref_su_manager">SU 管理器</string>
-    <string name="pref_su_manager_desc">KernelSU 管理器包名</string>
+
+    <!-- 设置 -->
+    <string name="su_manager_builtin">DirtyFrag（内置）</string>
+    <string name="pref_su_manager">SU 管理器包名</string>
+    <string name="pref_su_manager_desc">KernelSU 集成为可选功能；不安装也可使用 DirtyFrag 自带的 su 服务。</string>
     <string name="pref_soft_reboot">软重启</string>
-    <string name="pref_soft_reboot_desc">Root 后重启以应用模块</string>
+    <string name="pref_soft_reboot_desc">需要 KernelSU 管理器；没有管理器时请保持关闭。</string>
     <string name="pref_disable_modules">禁用模块</string>
-    <string name="pref_disable_modules_desc">启动前禁用所有 KSU 模块（救砖用）</string>
+    <string name="pref_disable_modules_desc">启动前禁用所有 KSU 模块（救砖用）。</string>
     <string name="pref_autorun">开机自启</string>
-    <string name="pref_autorun_desc">设备启动时自动运行</string>
+    <string name="pref_autorun_desc">设备启动时自动运行漏洞利用。</string>
+
+    <!-- 超级用户 -->
+    <string name="root_access_description">只有你在这里允许的应用才可以执行 su。重启后权限会消失。这是 DirtyFrag 的权限管理，并非 KernelSU。</string>
+    <string name="root_access_adb_shell">允许 ADB shell</string>
+    <string name="root_access_adb_shell_desc">Shell 用户 · uid 2000</string>
+    <string name="root_access_loading">正在加载已安装的应用…</string>
+    <string name="root_access_no_apps">找不到可管理的应用。</string>
+    <string name="root_access_uid">UID %1$d</string>
+    <string name="root_access_ready">Root 服务已就绪。</string>
+    <string name="root_access_unavailable">已取得 Root，但 su 服务未能启动。可通过 ADB 查看 /data/local/tmp/dirtyfrag-rootd.log。</string>
+    <string name="root_access_save_failed">无法保存 Root 权限。</string>
+    <string name="root_access_probe_timeout">Root 服务探测超时。</string>
+    <string name="root_access_probe_failed">Root 服务探测失败（退出码 %1$d）：%2$s</string>
+    <string name="root_access_probe_exception">Root 服务探测错误：%1$s</string>
+    <string name="settings_save_failed">无法保存设置。</string>
+
+    <!-- 日志 -->
     <string name="log_title">日志</string>
-    <string name="log_empty">暂无日志输出</string>
+    <string name="log_empty">暂无日志输出。</string>
     <string name="save_log">保存日志</string>
     <string name="log_saved">日志已保存到 %1$s</string>
 </resources>

@@ -1,53 +1,49 @@
 <#
 .SYNOPSIS
-    Cleanup: clear cache and build files from this Android/Gradle project.
+    Clear cache and build directories from this Android/Gradle project.
 
 .DESCRIPTION
-    Without arguments it opens an interactive menu: pick what to clean with the arrow
-    keys, press Enter to clean it, Esc quits. With a target name it cleans that target
-    directly, e.g. .\Cleanup.ps1 all.
-
-.EXAMPLE
-    .\Cleanup.ps1
-
-.EXAMPLE
-    .\Cleanup.ps1 all
-
-.EXAMPLE
-    .\Cleanup.ps1 gradle
+    Opens an interactive menu when called without arguments, or cleans a single target
+    directly when passed all, gradle, kotlin, cxx, or build.
 #>
 param(
     [ValidateSet("all", "gradle", "kotlin", "cxx", "build", "")]
     [string] $Target
 )
 
-$TARGETS = [ordered]@{
+# Relative paths cleaned by this script.
+$CLEANUP_TARGETS = [ordered]@{
     gradle = @{
-        Title   = "Gradle Cache"
-        Path    = ".gradle"
-        Help    = "Gradle daemon logs, file hashes, execution history."
+        Title = "Gradle Cache"
+        Path  = ".gradle"
+        Help  = "Gradle daemon logs, file hashes, execution history."
     }
     kotlin = @{
-        Title   = "Kotlin Cache"
-        Path    = ".kotlin"
-        Help    = "Kotlin compiler caches and sessions."
+        Title = "Kotlin Cache"
+        Path  = ".kotlin"
+        Help  = "Kotlin compiler caches and sessions."
     }
     cxx    = @{
-        Title   = "NDK / CMake Cache"
-        Path    = "app\.cxx"
-        Help    = "Native build outputs: CMake replies, ninja logs."
+        Title = "NDK / CMake Cache"
+        Path  = "app\.cxx"
+        Help  = "Native build outputs: CMake replies, ninja logs."
     }
     build  = @{
-        Title   = "App Build Output"
-        Path    = "app\build"
-        Help    = "Compiled classes, merged resources, APKs, intermediates."
+        Title = "App Build Output"
+        Path  = "app\build"
+        Help  = "Compiled classes, merged resources, APKs, intermediates."
     }
 }
 
+# Leave one column free on the right edge to prevent console auto-wrap flicker.
 $LINE_MARGIN = 1
+# Minimum rendered menu width even in very narrow terminal windows.
 $MINIMUM_WIDTH = 40
+# Cap displayed size column width so help descriptions remain visible.
+$MAX_VALUE_WIDTH = 36
 
-$Theme = @{
+# Console palette for interactive menu and status messages.
+$THEME_COLORS = @{
     accent             = "Cyan"
     muted              = "DarkGray"
     text               = "White"
@@ -59,150 +55,126 @@ $Theme = @{
 }
 
 
-function Get-TargetSize {
-    param([string] $RelativePath)
+function startCleanup {
+    <#
+    Dispatch to direct target cleanup or the interactive menu.
 
-    $full = Join-Path (Get-Location) $RelativePath
-    if (-not (Test-Path $full)) {
-        return @{ Exists = $false; Size = 0; Files = 0; Display = "not found" }
-    }
-    $files = Get-ChildItem -Path $full -Recurse -File -Force -ErrorAction SilentlyContinue
-    $count = ($files | Measure-Object).Count
-    $bytes = ($files | Measure-Object -Property Length -Sum).Sum
-    if (-not $bytes) { $bytes = 0 }
+    Parameters:
+        Optional:
+            - targetName (string): Target key from $CLEANUP_TARGETS, "all", or empty.
+    #>
+    param(
+        [string] $targetName = ""
+    )
 
-    if ($bytes -ge 1GB) {
-        $display = "{0:0.0} GB, {1} files" -f ($bytes / 1GB), $count
-    }
-    elseif ($bytes -ge 1MB) {
-        $display = "{0:0.0} MB, {1} files" -f ($bytes / 1MB), $count
-    }
-    elseif ($bytes -ge 1KB) {
-        $display = "{0:0.0} KB, {1} files" -f ($bytes / 1KB), $count
-    }
-    else {
-        $display = "$bytes bytes, $count files"
+    if ($targetName) {
+        writeColorText "Cleaning..." $THEME_COLORS.accent
+        Write-Host ""
+
+        $cleanedCount = invokeTargetsCleanup $targetName
+        Write-Host ""
+        if ($cleanedCount -gt 0) {
+            writeColorText "Done: cleaned $cleanedCount target(s)." $THEME_COLORS.success
+        } else {
+            writeColorText "Nothing to clean." $THEME_COLORS.warning
+        }
+        exit 0
     }
 
-    return @{ Exists = $true; Size = $bytes; Files = $count; Display = $display }
+    if ([Console]::IsInputRedirected) {
+        Write-Host "Usage: .\Cleanup.ps1 [all|gradle|kotlin|cxx|build]"
+        exit 2
+    }
+
+    showCleanupMenu
 }
 
 
-function Remove-Target {
-    param([string] $Name, [hashtable] $Info)
-
-    $full = Join-Path (Get-Location) $Info.Path
-    if (-not (Test-Path $full)) {
-        Write-ColorText "  $($Info.Title): not found, skipped." $Theme.muted
-        return $false
-    }
-    $stats = Get-TargetSize $Info.Path
-    Remove-Item -Path $full -Recurse -Force -Confirm:$false -ErrorAction Stop
-    Write-ColorText "  $($Info.Title): removed ($($stats.Display))." $Theme.success
-    return $true
-}
-
-
-function Show-CleanupMenu {
-    $selected = 0
-    $status = $null
+function showCleanupMenu {
+    <#
+    Display the interactive cleanup menu loop, scanning each target once per refresh.
+    #>
+    $selectedIndex = 0
+    $statusMessage = $null
 
     while ($true) {
-        $rows = @()
-        foreach ($key in $TARGETS.Keys) {
-            $info = $TARGETS[$key]
-            $stats = Get-TargetSize $info.Path
-            $rows += @{
-                Key     = $key
-                Label   = $info.Title
-                Value   = $stats.Display
-                Help    = $info.Help
-                Exists  = $stats.Exists
-                Details = "$($info.Help)`nPath: $($info.Path)`nSize: $($stats.Display)"
+        $menuRows = @()
+        $totalBytes = 0L
+        $totalFileCount = 0
+
+        foreach ($eachKey in $CLEANUP_TARGETS.Keys) {
+            $targetInfo = $CLEANUP_TARGETS[$eachKey]
+            $targetStats = getTargetSize $targetInfo.Path
+            $totalBytes += $targetStats.Size
+            $totalFileCount += $targetStats.FileCount
+            $menuRows += @{
+                Key     = $eachKey
+                Label   = $targetInfo.Title
+                Value   = $targetStats.Display
+                Help    = $targetInfo.Help
+                Exists  = $targetStats.Exists
+                Details = "$($targetInfo.Help)`nPath: $($targetInfo.Path)`nSize: $($targetStats.Display)"
                 Hint    = "Up/Down Move   Enter Clean   Esc Quit"
             }
         }
 
-        $totalBytes = 0
-        $totalFiles = 0
-        foreach ($key in $TARGETS.Keys) {
-            $s = Get-TargetSize $TARGETS[$key].Path
-            $totalBytes += $s.Size
-            $totalFiles += $s.Files
-        }
-        if ($totalBytes -ge 1GB) {
-            $totalDisplay = "{0:0.0} GB, {1} files" -f ($totalBytes / 1GB), $totalFiles
-        }
-        elseif ($totalBytes -ge 1MB) {
-            $totalDisplay = "{0:0.0} MB, {1} files" -f ($totalBytes / 1MB), $totalFiles
-        }
-        else {
-            $totalDisplay = "{0:0.0} KB, {1} files" -f ($totalBytes / 1KB), $totalFiles
-        }
-
-        $rows += @{
+        $totalDisplay = formatByteSize $totalBytes $totalFileCount
+        $menuRows += @{
             Key     = "all"
             Label   = "Clean All"
             Value   = $totalDisplay
             Help    = "Remove every cache and build directory."
-            Exists  = $totalFiles -gt 0
+            Exists  = $totalFileCount -gt 0
             Details = "Removes all of the above in one go.`nTotal: $totalDisplay"
             Hint    = "Up/Down Move   Enter Clean All   Esc Quit"
         }
 
-        $pick = Select-CleanupItem -Title "Cleanup" -Subtitle (Get-Location).Path `
-            -Rows $rows -Status $status -Selected $selected
-        $selected = $pick.Index
+        $selection = selectCleanupItem `
+            -title "Cleanup" `
+            -subtitle (Get-Location).Path `
+            -rows $menuRows `
+            -status $statusMessage `
+            -selectedIndex $selectedIndex
+        $selectedIndex = $selection.Index
 
-        if ($pick.Key -eq "Escape") {
+        if ($selection.Key -eq "Escape") {
             Clear-Host
             return
         }
-        if ($pick.Key -ne "Enter") {
+        if ($selection.Key -ne "Enter") {
             continue
         }
 
-        $row = $rows[$selected]
-        if (-not $row.Exists) {
-            $status = @{ Text = "Nothing to clean: $($row.Label) not found."; Color = $Theme.muted }
+        $chosenRow = $menuRows[$selectedIndex]
+        if (-not $chosenRow.Exists) {
+            $statusMessage = @{
+                Text  = "Nothing to clean: $($chosenRow.Label) not found."
+                Color = $THEME_COLORS.muted
+            }
             continue
         }
 
         Clear-Host
-        Write-ColorText "Cleaning..." $Theme.accent
+        writeColorText "Cleaning..." $THEME_COLORS.accent
         Write-Host ""
 
-        $cleaned = 0
-        if ($row.Key -eq "all") {
-            foreach ($key in $TARGETS.Keys) {
-                try {
-                    if (Remove-Target $key $TARGETS[$key]) { $cleaned++ }
-                }
-                catch {
-                    Write-ColorText "  $($TARGETS[$key].Title): failed - $_" $Theme.failure
-                }
-            }
-        }
-        else {
-            try {
-                if (Remove-Target $row.Key $TARGETS[$row.Key]) { $cleaned++ }
-            }
-            catch {
-                Write-ColorText "  $($row.Label): failed - $_" $Theme.failure
-            }
-        }
-
+        $cleanedCount = invokeTargetsCleanup $chosenRow.Key
         Write-Host ""
-        if ($cleaned -gt 0) {
-            $status = @{ Text = "Cleaned $cleaned target(s)."; Color = $Theme.success }
+        if ($cleanedCount -gt 0) {
+            $statusMessage = @{
+                Text  = "Cleaned $cleanedCount target(s)."
+                Color = $THEME_COLORS.success
+            }
+        } else {
+            $statusMessage = @{
+                Text  = "Nothing was cleaned."
+                Color = $THEME_COLORS.warning
+            }
         }
-        else {
-            $status = @{ Text = "Nothing was cleaned."; Color = $Theme.warning }
-        }
-        Write-ColorText $status.Text $status.Color
-        Write-ColorText "Any key Back   Esc Quit" $Theme.muted
-        $key = [Console]::ReadKey($true)
-        if ($key.Key -eq "Escape") {
+        writeColorText $statusMessage.Text $statusMessage.Color
+        writeColorText "Any key Back   Esc Quit" $THEME_COLORS.muted
+        $pressedKey = [Console]::ReadKey($true)
+        if ($pressedKey.Key -eq "Escape") {
             Clear-Host
             return
         }
@@ -210,100 +182,266 @@ function Show-CleanupMenu {
 }
 
 
-function Select-CleanupItem {
+function invokeTargetsCleanup {
+    <#
+    Remove either one named target or every target in $CLEANUP_TARGETS.
+
+    Parameters:
+        Mandatory:
+            - targetKey (string): Key in $CLEANUP_TARGETS or "all".
+    Returns:
+        int: Number of directories removed.
+    #>
     param(
-        [string] $Title,
-        [string] $Subtitle,
-        [object[]] $Rows,
-        [hashtable] $Status,
-        [int] $Selected
+        [string] $targetKey
     )
 
-    $width = [Math]::Max($MINIMUM_WIDTH, $Host.UI.RawUI.WindowSize.Width - $LINE_MARGIN)
+    $keysToClean = @($targetKey)
+    if ($targetKey -eq "all") {
+        $keysToClean = @($CLEANUP_TARGETS.Keys)
+    }
+
+    $cleanedCount = 0
+    foreach ($eachKey in $keysToClean) {
+        $targetInfo = $CLEANUP_TARGETS[$eachKey]
+        try {
+            if (removeTarget $targetInfo) {
+                $cleanedCount++
+            }
+        } catch {
+            writeColorText "  $($targetInfo.Title): failed - $_" $THEME_COLORS.failure
+        }
+    }
+
+    return $cleanedCount
+}
+
+
+function removeTarget {
+    <#
+    Delete one target directory and print its reclaimed size.
+
+    Parameters:
+        Mandatory:
+            - targetInfo (hashtable): Entry from $CLEANUP_TARGETS.
+    Returns:
+        bool: True if the directory existed and was deleted, false if absent.
+    #>
+    param(
+        [hashtable] $targetInfo
+    )
+
+    $fullPath = Join-Path (Get-Location) $targetInfo.Path
+    if (-not (Test-Path -LiteralPath $fullPath)) {
+        writeColorText "  $($targetInfo.Title): not found, skipped." $THEME_COLORS.muted
+        return $false
+    }
+
+    $targetStats = getTargetSize $targetInfo.Path
+    Remove-Item -LiteralPath $fullPath -Recurse -Force -Confirm:$false -ErrorAction Stop
+    writeColorText "  $($targetInfo.Title): removed ($($targetStats.Display))." $THEME_COLORS.success
+
+    return $true
+}
+
+
+function getTargetSize {
+    <#
+    Measure the total byte size and file count under a project-relative directory.
+
+    Parameters:
+        Mandatory:
+            - relativePath (string): Directory path relative to the workspace root.
+    Returns:
+        hashtable: Exists, Size (long), FileCount (int), and Display (string).
+    #>
+    param(
+        [string] $relativePath
+    )
+
+    $fullPath = Join-Path (Get-Location) $relativePath
+    if (-not (Test-Path -LiteralPath $fullPath)) {
+        return @{
+            Exists    = $false
+            Size      = 0L
+            FileCount = 0
+            Display   = "not found"
+        }
+    }
+
+    $childFiles = Get-ChildItem -LiteralPath $fullPath -Recurse -File -Force -ErrorAction SilentlyContinue
+    $summary = $childFiles | Measure-Object -Property Length -Sum
+    $fileCount = 0
+    $byteCount = 0L
+    if ($null -ne $summary) {
+        $fileCount = [int] $summary.Count
+        if ($null -ne $summary.Sum) {
+            $byteCount = [long] $summary.Sum
+        }
+    }
+
+    return @{
+        Exists    = $true
+        Size      = $byteCount
+        FileCount = $fileCount
+        Display   = formatByteSize $byteCount $fileCount
+    }
+}
+
+
+function formatByteSize {
+    <#
+    Format a byte total and file count into a human-readable summary string.
+
+    Parameters:
+        Mandatory:
+            - byteCount (long): Total size in bytes.
+            - fileCount (int): Number of files counted.
+    Returns:
+        string: Formatted size and file count label.
+    #>
+    param(
+        [long] $byteCount,
+        [int] $fileCount
+    )
+
+    if ($byteCount -ge 1GB) {
+        return "{0:0.0} GB, {1} files" -f ($byteCount / 1GB), $fileCount
+    }
+    if ($byteCount -ge 1MB) {
+        return "{0:0.0} MB, {1} files" -f ($byteCount / 1MB), $fileCount
+    }
+    if ($byteCount -ge 1KB) {
+        return "{0:0.0} KB, {1} files" -f ($byteCount / 1KB), $fileCount
+    }
+
+    return "$byteCount bytes, $fileCount files"
+}
+
+
+function selectCleanupItem {
+    <#
+    Render an interactive keyboard-driven menu and return the chosen row and key.
+
+    Parameters:
+        Mandatory:
+            - title (string): Heading shown at the top of the menu.
+            - subtitle (string): Secondary line (typically working directory path).
+            - rows (object[]): Menu row hashtables.
+            - status (hashtable): Optional status banner with Text and Color.
+            - selectedIndex (int): Initially highlighted row index.
+    Returns:
+        hashtable: Selected row Index and Key ("Enter" or "Escape").
+    #>
+    param(
+        [string] $title,
+        [string] $subtitle,
+        [object[]] $rows,
+        [hashtable] $status,
+        [int] $selectedIndex
+    )
+
+    $renderWidth = [Math]::Max($MINIMUM_WIDTH, $Host.UI.RawUI.WindowSize.Width - $LINE_MARGIN)
     $labelWidth = 0
     $valueWidth = 0
-    foreach ($row in $Rows) {
-        $labelWidth = [Math]::Max($labelWidth, $row.Label.Length)
-        $valueWidth = [Math]::Max($valueWidth, $row.Value.Length)
+    foreach ($eachRow in $rows) {
+        $labelWidth = [Math]::Max($labelWidth, $eachRow.Label.Length)
+        $valueWidth = [Math]::Max($valueWidth, $eachRow.Value.Length)
     }
-    $valueWidth = [Math]::Min($valueWidth, 36)
+    $valueWidth = [Math]::Min($valueWidth, $MAX_VALUE_WIDTH)
 
     $isConsole = -not [Console]::IsOutputRedirected
-    $top = 0
+    $originTop = 0
     if ($isConsole) {
         Clear-Host
-        $top = [Console]::CursorTop
+        $originTop = [Console]::CursorTop
         [Console]::CursorVisible = $false
     }
-    $height = 0
+    $previousHeight = 0
 
     try {
         while ($true) {
-            $lines = [System.Collections.Generic.List[object]]::new()
-            $lines.Add(@(@{ Text = $Title; Color = $Theme.accent }))
-            if ($Subtitle) {
-                $sub = $Subtitle
-                if ($sub.Length -gt $width) {
-                    $sub = "..." + $sub.Substring($sub.Length - $width + 3)
+            $frameLines = [System.Collections.Generic.List[object]]::new()
+            $frameLines.Add(@(@{ Text = $title; Color = $THEME_COLORS.accent }))
+            if ($subtitle) {
+                $displaySubtitle = $subtitle
+                if ($displaySubtitle.Length -gt $renderWidth) {
+                    $tailLength = $renderWidth - 3
+                    $displaySubtitle = "..." + $displaySubtitle.Substring($displaySubtitle.Length - $tailLength)
                 }
-                $lines.Add(@(@{ Text = $sub; Color = $Theme.muted }))
+                $frameLines.Add(@(@{ Text = $displaySubtitle; Color = $THEME_COLORS.muted }))
             }
-            $lines.Add(@())
+            $frameLines.Add(@())
 
-            for ($i = 0; $i -lt $Rows.Count; $i++) {
-                $row = $Rows[$i]
+            for ($rowIndex = 0; $rowIndex -lt $rows.Count; $rowIndex++) {
+                $eachRow = $rows[$rowIndex]
                 $marker = "  "
-                if ($i -eq $Selected) { $marker = "> " }
-
-                $cells = $marker + $row.Label.PadRight($labelWidth)
-                $val = $row.Value
-                if ($val.Length -gt $valueWidth) {
-                    $val = $val.Substring(0, $valueWidth - 3) + "..."
+                if ($rowIndex -eq $selectedIndex) {
+                    $marker = "> "
                 }
-                $cells += "  " + $val.PadRight($valueWidth)
 
-                $help = "  " + $row.Help
-                if ($i -eq $Selected) {
-                    $text = ($cells + $help)
-                    if ($text.Length -gt $width) { $text = $text.Substring(0, $width - 3) + "..." }
-                    $text = $text.PadRight($width)
-                    $lines.Add(@(@{ Text = $text; Color = $Theme.selected; Background = $Theme.selectedBackground }))
+                $valueText = $eachRow.Value
+                if ($valueText.Length -gt $valueWidth) {
+                    $valueText = $valueText.Substring(0, $valueWidth - 3) + "..."
                 }
-                else {
-                    $lines.Add(@(@{ Text = $cells; Color = $Theme.text }, @{ Text = $help; Color = $Theme.muted }))
+                $prefixText = $marker + $eachRow.Label.PadRight($labelWidth) + "  " + $valueText.PadRight($valueWidth)
+                $helpText = "  " + $eachRow.Help
+
+                if ($rowIndex -eq $selectedIndex) {
+                    $combinedText = $prefixText + $helpText
+                    if ($combinedText.Length -gt $renderWidth) {
+                        $combinedText = $combinedText.Substring(0, $renderWidth - 3) + "..."
+                    }
+                    $combinedText = $combinedText.PadRight($renderWidth)
+                    $frameLines.Add(@(@{
+                        Text       = $combinedText
+                        Color      = $THEME_COLORS.selected
+                        Background = $THEME_COLORS.selectedBackground
+                    }))
+                } else {
+                    $frameLines.Add(@(
+                        @{ Text = $prefixText; Color = $THEME_COLORS.text },
+                        @{ Text = $helpText; Color = $THEME_COLORS.muted }
+                    ))
                 }
             }
 
-            $row = $Rows[$Selected]
-            if ($row.Details) {
-                $lines.Add(@())
-                foreach ($dl in $row.Details -split "`n") {
-                    $lines.Add(@(@{ Text = $dl; Color = $Theme.muted }))
+            $activeRow = $rows[$selectedIndex]
+            if ($activeRow.Details) {
+                $frameLines.Add(@())
+                foreach ($eachDetailLine in ($activeRow.Details -split "`n")) {
+                    $frameLines.Add(@(@{ Text = $eachDetailLine; Color = $THEME_COLORS.muted }))
                 }
             }
-            if ($Status) {
-                $lines.Add(@())
-                $lines.Add(@(@{ Text = $Status.Text; Color = $Status.Color }))
+            if ($status) {
+                $frameLines.Add(@())
+                $frameLines.Add(@(@{ Text = $status.Text; Color = $status.Color }))
             }
-            $lines.Add(@())
-            $lines.Add(@(@{ Text = $row.Hint; Color = $Theme.muted }))
+            $frameLines.Add(@())
+            $frameLines.Add(@(@{ Text = $activeRow.Hint; Color = $THEME_COLORS.muted }))
 
-            Write-CleanupFrame -Lines $lines -Width $width -Top $top -PreviousHeight $height
-            $height = $lines.Count
+            writeCleanupFrame `
+                -lines $frameLines `
+                -width $renderWidth `
+                -originTop $originTop `
+                -previousHeight $previousHeight
+            $previousHeight = $frameLines.Count
 
-            $pressed = [Console]::ReadKey($true)
-            switch ($pressed.Key) {
-                "UpArrow"   { $Selected = ($Selected + $Rows.Count - 1) % $Rows.Count }
-                "DownArrow" { $Selected = ($Selected + 1) % $Rows.Count }
-                "Home"      { $Selected = 0 }
-                "End"       { $Selected = $Rows.Count - 1 }
+            $pressedKey = [Console]::ReadKey($true)
+            switch ($pressedKey.Key) {
+                "UpArrow"   { $selectedIndex = ($selectedIndex + $rows.Count - 1) % $rows.Count }
+                "DownArrow" { $selectedIndex = ($selectedIndex + 1) % $rows.Count }
+                "Home"      { $selectedIndex = 0 }
+                "End"       { $selectedIndex = $rows.Count - 1 }
             }
-            if ($pressed.Key -in "Enter", "Escape") {
-                return @{ Index = $Selected; Key = [string] $pressed.Key }
+            if ($pressedKey.Key -in "Enter", "Escape") {
+                return @{
+                    Index = $selectedIndex
+                    Key   = [string] $pressedKey.Key
+                }
             }
         }
-    }
-    finally {
+    } finally {
         if ($isConsole) {
             [Console]::CursorVisible = $true
         }
@@ -311,111 +449,96 @@ function Select-CleanupItem {
 }
 
 
-function Write-CleanupFrame {
+function writeCleanupFrame {
+    <#
+    Draw one full frame of the interactive menu, overwriting in place when it fits.
+
+    Parameters:
+        Mandatory:
+            - lines (object[]): Lines of colored text segments.
+            - width (int): Maximum column width.
+        Optional:
+            - originTop (int): Console row where the menu starts.
+            - previousHeight (int): Line count drawn by the previous frame.
+        Default:
+            - originTop: 0
+            - previousHeight: 0
+    #>
     param(
-        [object[]] $Lines,
-        [int] $Width,
-        [int] $Top = 0,
-        [int] $PreviousHeight = 0
+        [object[]] $lines,
+        [int] $width,
+        [int] $originTop = 0,
+        [int] $previousHeight = 0
     )
 
     $isConsole = -not [Console]::IsOutputRedirected
-    $isOverwriting = $isConsole -and $Lines.Count -lt [Console]::WindowHeight
+    $isOverwriting = $isConsole -and ($lines.Count -lt [Console]::WindowHeight)
     if ($isOverwriting) {
-        [Console]::SetCursorPosition(0, $Top)
-    }
-    elseif ($isConsole) {
+        [Console]::SetCursorPosition(0, $originTop)
+    } elseif ($isConsole) {
         Clear-Host
     }
 
-    foreach ($line in $Lines) {
-        $used = 0
-        foreach ($part in $line) {
-            $text = $part.Text
-            if ($text.Length -gt ($Width - $used)) {
-                if (($Width - $used) -gt 3) {
-                    $text = $text.Substring(0, $Width - $used - 3) + "..."
-                }
-                else {
-                    $text = $text.Substring(0, [Math]::Max(0, $Width - $used))
+    foreach ($eachLine in $lines) {
+        $usedColumns = 0
+        foreach ($eachPart in $eachLine) {
+            $segmentText = $eachPart.Text
+            $remainingColumns = $width - $usedColumns
+            if ($segmentText.Length -gt $remainingColumns) {
+                if ($remainingColumns -gt 3) {
+                    $segmentText = $segmentText.Substring(0, $remainingColumns - 3) + "..."
+                } else {
+                    $segmentText = $segmentText.Substring(0, [Math]::Max(0, $remainingColumns))
                 }
             }
-            Write-ColorText $text $part.Color $part.Background -NoNewline
-            $used += $text.Length
+            writeColorText $segmentText $eachPart.Color $eachPart.Background -noNewline
+            $usedColumns += $segmentText.Length
         }
         if ($isConsole) {
-            Write-Host (" " * [Math]::Max(0, $Width - $used)) -NoNewline
+            Write-Host (" " * [Math]::Max(0, $width - $usedColumns)) -NoNewline
         }
         Write-Host ""
     }
 
-    if ($isOverwriting -and $PreviousHeight -gt $Lines.Count) {
-        for ($i = $Lines.Count; $i -lt $PreviousHeight; $i++) {
-            Write-Host (" " * $Width)
+    if ($isOverwriting -and ($previousHeight -gt $lines.Count)) {
+        for ($clearRow = $lines.Count; $clearRow -lt $previousHeight; $clearRow++) {
+            Write-Host (" " * $width)
         }
-        [Console]::SetCursorPosition(0, $Top + $Lines.Count)
+        [Console]::SetCursorPosition(0, $originTop + $lines.Count)
     }
 }
 
 
-function Write-ColorText {
+function writeColorText {
+    <#
+    Write styled text to the console host with optional foreground and background colors.
+
+    Parameters:
+        Mandatory:
+            - text (string): Output text.
+            - color (string): Foreground ConsoleColor name.
+        Optional:
+            - background (string): Background ConsoleColor name.
+            - noNewline (switch): Omit the trailing newline when specified.
+        Default:
+            - background: ""
+    #>
     param(
-        [string] $Text,
-        [string] $Color,
-        [string] $Background = "",
-        [switch] $NoNewline
+        [string] $text,
+        [string] $color,
+        [string] $background = "",
+        [switch] $noNewline
     )
 
-    $opts = @{ NoNewline = $NoNewline.IsPresent }
-    if ($Color -and $Color -ne "Default") {
-        $opts.ForegroundColor = $Color
+    $writeOptions = @{ NoNewline = $noNewline.IsPresent }
+    if ($color -and ($color -ne "Default")) {
+        $writeOptions.ForegroundColor = $color
     }
-    if ($Background -and $Background -ne "Default") {
-        $opts.BackgroundColor = $Background
+    if ($background -and ($background -ne "Default")) {
+        $writeOptions.BackgroundColor = $background
     }
-    Write-Host $Text @opts
+    Write-Host $text @writeOptions
 }
 
 
-# --- Direct mode (with argument) ---
-if ($Target) {
-    Write-ColorText "Cleaning..." $Theme.accent
-    Write-Host ""
-
-    $cleaned = 0
-    if ($Target -eq "all") {
-        foreach ($key in $TARGETS.Keys) {
-            try {
-                if (Remove-Target $key $TARGETS[$key]) { $cleaned++ }
-            }
-            catch {
-                Write-ColorText "  $($TARGETS[$key].Title): failed - $_" $Theme.failure
-            }
-        }
-    }
-    else {
-        try {
-            if (Remove-Target $Target $TARGETS[$Target]) { $cleaned++ }
-        }
-        catch {
-            Write-ColorText "  $($TARGETS[$Target].Title): failed - $_" $Theme.failure
-        }
-    }
-
-    Write-Host ""
-    if ($cleaned -gt 0) {
-        Write-ColorText "Done: cleaned $cleaned target(s)." $Theme.success
-    }
-    else {
-        Write-ColorText "Nothing to clean." $Theme.warning
-    }
-    exit 0
-}
-
-# --- Interactive menu ---
-if ([Console]::IsInputRedirected) {
-    Write-Host "Usage: .\Cleanup.ps1 [all|gradle|kotlin|cxx|build]"
-    exit 2
-}
-
-Show-CleanupMenu
+startCleanup -targetName $Target

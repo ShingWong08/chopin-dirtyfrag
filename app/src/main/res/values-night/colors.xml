@@ -40,9 +40,6 @@
     <color name="md_theme_outline">#89938F</color>
     <color name="md_theme_outline_variant">#3F4945</color>
 
-    <color name="status_idle">#BEC9C4</color>
-    <color name="status_success">#6FD98E</color>
-    <color name="status_error">#FF8A80</color>
     <color name="status_running">#FFC46B</color>
 
     <!-- Log text colors — dark theme. -->

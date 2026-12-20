@@ -10,7 +10,6 @@
 
     <!-- Section headings -->
     <string name="section_device">Device</string>
-    <string name="section_apps">Apps with root</string>
     <string name="section_behaviour">Behaviour</string>
     <string name="section_su_manager">KernelSU handoff</string>
 
@@ -29,8 +28,13 @@
     <string name="btn_root">Root this device</string>
     <string name="btn_stop">Stop</string>
 
+    <!-- Root confirmation dialog -->
+    <string name="confirm_root_title">Root %1$s?</string>
+    <string name="confirm_root_message">This will exploit CVE-2026-43284 to temporarily root your device. Root is lost on reboot. The process modifies kernel page caches only — no permanent changes are made to your device.</string>
+    <string name="confirm_root_action">Root</string>
+    <string name="confirm_cancel">Cancel</string>
+
     <!-- Device info -->
-    <string name="device_info">Device Info</string>
     <string name="label_model">Model</string>
     <string name="label_android">Android</string>
     <string name="label_kernel">Kernel</string>
@@ -39,7 +43,7 @@
     <string name="label_bootloader">Bootloader</string>
 
     <!-- Settings -->
-    <string name="settings_title">Settings</string>
+    <string name="su_manager_builtin">DirtyFrag (built-in)</string>
     <string name="pref_su_manager">SU manager package</string>
     <string name="pref_su_manager_desc">Optional KernelSU handoff. DirtyFrag provides its own su broker without it.</string>
     <string name="pref_soft_reboot">Soft reboot</string>
@@ -50,7 +54,6 @@
     <string name="pref_autorun_desc">Run the exploit automatically when the device boots.</string>
 
     <!-- Superuser -->
-    <string name="root_access_title">Temporary root access</string>
     <string name="root_access_description">Only the apps you allow here can run su. Access is lost when the phone reboots. This is DirtyFrag access control, not KernelSU.</string>
     <string name="root_access_adb_shell">Allow ADB shell</string>
     <string name="root_access_adb_shell_desc">Shell user · uid 2000</string>
